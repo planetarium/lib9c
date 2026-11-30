@@ -1,8 +1,8 @@
 import { BencodexDictionary, type Value } from "@planetarium/bencodex";
 import { describe, test } from "vitest";
 import { ClaimReward } from "../../src/index.js";
-import { expectRefused, roundTrip } from "./claims_decode_helpers.js";
 import { runTests } from "./common.js";
+import { expectRefused, roundTrip } from "./decode_helpers.js";
 
 const notNull: [string, Value][] = [
   ["an empty dictionary", new BencodexDictionary([])],

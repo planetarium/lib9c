@@ -8,12 +8,13 @@ import {
 import {
   expectAddress,
   expectBoolean,
+  expectDistinct,
   expectGameActionRecord,
   expectGuid,
+  expectInt32Integer,
   expectList,
   fail,
 } from "../decoding.js";
-import { expectDistinct, expectInt32 } from "../integer_fields.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 /**
@@ -89,18 +90,18 @@ function decodeMaterial(v: Value, what: string): CollectionMaterial {
     expectList(v, what, { length: 3 });
     return {
       type: "fungible",
-      itemId: expectInt32(l[1], `${what}.itemId`),
-      itemCount: expectInt32(l[2], `${what}.itemCount`, { min: 1 }),
+      itemId: expectInt32Integer(l[1], `${what}.itemId`),
+      itemCount: expectInt32Integer(l[2], `${what}.itemCount`, { min: 1 }),
     };
   }
   if (type === NON_FUNGIBLE) {
     expectList(v, what, { length: 6 });
     return {
       type: "nonFungible",
-      itemId: expectInt32(l[1], `${what}.itemId`),
-      itemCount: expectInt32(l[2], `${what}.itemCount`, { min: 1 }),
+      itemId: expectInt32Integer(l[1], `${what}.itemId`),
+      itemCount: expectInt32Integer(l[2], `${what}.itemCount`, { min: 1 }),
       nonFungibleId: expectGuid(l[3], `${what}.nonFungibleId`),
-      level: expectInt32(l[4], `${what}.level`),
+      level: expectInt32Integer(l[4], `${what}.level`),
       skillContains: expectBoolean(l[5], `${what}.skillContains`),
     };
   }
@@ -158,7 +159,7 @@ export class ActivateCollection extends GameAction {
       const w = `${what}.c[${i}]`;
       const l = expectList(v, w, { length: 2 });
       return {
-        collectionId: expectInt32(l[0], `${w}.collectionId`),
+        collectionId: expectInt32Integer(l[0], `${w}.collectionId`),
         materials: expectList(l[1], `${w}.materials`).map((m, j) =>
           decodeMaterial(m, `${w}.materials[${j}]`),
         ),

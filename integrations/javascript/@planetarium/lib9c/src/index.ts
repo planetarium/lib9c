@@ -264,7 +264,6 @@ export {
   type EventDungeonBattleSweepArgs,
   EVENT_DUNGEON_SWEEP_MAX_PLAY_COUNT,
 } from "./actions/event_dungeon_battle_sweep.js";
-export { compareGuidBytes } from "./actions/arena_loadout.js";
 export {
   CustomEquipmentCraft,
   type CustomEquipmentCraftArgs,

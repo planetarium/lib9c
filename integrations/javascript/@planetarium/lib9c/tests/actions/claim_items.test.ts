@@ -16,8 +16,8 @@ import {
   fav,
   uuidToGuidBytes,
 } from "../../src/index.js";
-import { bytes, expectRefused, roundTrip } from "./claims_decode_helpers.js";
 import { runTests } from "./common.js";
+import { bytes, expectRefused, roundTrip } from "./decode_helpers.js";
 import { agentAddress, avatarAddress } from "./fixtures.js";
 
 const T = "claim_items";

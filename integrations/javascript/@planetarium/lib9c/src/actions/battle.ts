@@ -11,13 +11,12 @@ import {
   expectGameActionRecord,
   expectText,
 } from "../decoding.js";
-import type { RuneSlotInfo } from "../models/rune_slot_info.js";
+import { decodeGuidList, sortGuids } from "../models/guid_list.js";
 import {
-  decodeSortedGuids,
-  decodeSortedRuneInfos,
-  encodeSortedGuids,
-  encodeSortedRuneInfos,
-} from "./arena_loadout.js";
+  type RuneSlotInfo,
+  decodeRuneSlotInfos,
+  sortRuneSlotInfos,
+} from "../models/rune_slot_info.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 /** `Nekoyume.Action.Arena.ArenaProvider`, serialized by name. */
@@ -81,9 +80,9 @@ export class Battle extends GameAction {
       ["m", this.memo],
       ["arp", this.arenaProvider],
       ["cha", this.chargeAp],
-      ["cs", encodeSortedGuids(this.costumes)],
-      ["es", encodeSortedGuids(this.equipments)],
-      ["ri", encodeSortedRuneInfos(this.runeInfos)],
+      ["cs", sortGuids(this.costumes)],
+      ["es", sortGuids(this.equipments)],
+      ["ri", sortRuneSlotInfos(this.runeInfos).map((r) => r.serialize())],
     ]);
   }
 
@@ -105,9 +104,11 @@ export class Battle extends GameAction {
         "battle.arp",
       ),
       chargeAp: expectBoolean(values.get("cha"), "battle.cha"),
-      costumes: decodeSortedGuids(values.get("cs"), "battle.cs"),
-      equipments: decodeSortedGuids(values.get("es"), "battle.es"),
-      runeInfos: decodeSortedRuneInfos(values.get("ri"), "battle.ri"),
+      costumes: decodeGuidList(values.get("cs"), "battle.cs", { sorted: true }),
+      equipments: decodeGuidList(values.get("es"), "battle.es", {
+        sorted: true,
+      }),
+      runeInfos: decodeRuneSlotInfos(values.get("ri"), "battle.ri"),
     });
   }
 }

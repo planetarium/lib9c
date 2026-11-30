@@ -4,24 +4,12 @@ import {
   type Dictionary,
   type Key,
   type Value,
-  areValuesEqual,
   decode,
-  encode,
 } from "@planetarium/bencodex";
 import { expect } from "vitest";
-import {
-  ActionDecodeError,
-  type PolymorphicAction,
-  decodeAction,
-} from "../../src/index.js";
-
-/** `{type_id, values}` with arbitrary (possibly tampered) values. */
-export function rawAction(typeId: string, values: Value): BencodexDictionary {
-  return new BencodexDictionary([
-    ["type_id", typeId],
-    ["values", values],
-  ]);
-}
+import { type PolymorphicAction, decodeAction } from "../../src/index.js";
+import { expectRefused } from "./decode_helpers.js";
+export { rawAction, roundTrip, expectRefused } from "./decode_helpers.js";
 
 /** The `values` dictionary of an action. */
 export function valuesOf(action: PolymorphicAction): Dictionary {
@@ -38,24 +26,6 @@ export function withKey(d: Dictionary, key: Key, value: Value): Dictionary {
 /** `values` without `key`. */
 export function withoutKey(d: Dictionary, key: Key): Dictionary {
   return new BencodexDictionary([...d].filter(([k]) => k !== key));
-}
-
-/** Decodes the serialized action and checks it re-encodes identically. */
-export function roundTrip<T extends PolymorphicAction>(
-  action: T,
-  cls: abstract new (...args: never[]) => T,
-): T {
-  const decoded = decodeAction(action.serialize());
-  expect(decoded).toBeInstanceOf(cls);
-  expect(areValuesEqual(decoded.bencode(), action.bencode())).toBe(true);
-  return decoded as T;
-}
-
-/** Both the value form and the byte form must be refused. */
-export function expectRefused(typeId: string, values: Value): void {
-  const action = rawAction(typeId, values);
-  expect(() => decodeAction(action)).toThrow(ActionDecodeError);
-  expect(() => decodeAction(encode(action))).toThrow(ActionDecodeError);
 }
 
 /** Decodes bytes produced by another encoder (hex) and checks the re-encoding. */

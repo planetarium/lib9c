@@ -6,11 +6,11 @@ import {
 } from "@planetarium/bencodex";
 import {
   expectAddress,
+  expectDistinct,
   expectGameActionRecord,
   expectIntText,
   expectList,
 } from "../decoding.js";
-import { expectDistinct } from "../integer_fields.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 /**

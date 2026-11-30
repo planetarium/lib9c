@@ -2,7 +2,7 @@ import { BencodexDictionary, type Value } from "@planetarium/bencodex";
 import { describe, test } from "vitest";
 import { QuitGuild } from "../../src/index.js";
 import { runTests } from "./common.js";
-import { expectRefused, roundTrip } from "./guild_decode_helpers.js";
+import { expectRefused, roundTrip } from "./decode_helpers.js";
 
 const T = "quit_guild";
 

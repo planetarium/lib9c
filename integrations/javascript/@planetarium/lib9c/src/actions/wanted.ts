@@ -15,10 +15,10 @@ import {
   decodeFungibleAssetValue,
   expectAddress,
   expectGameActionRecord,
+  expectInt32Integer,
   fail,
 } from "../decoding.js";
 import { MINTERLESS_NCG, NCG } from "../models/currencies.js";
-import { expectInt32Integer } from "./adventure_boss_common.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 export type WantedArgs = {
@@ -79,7 +79,7 @@ export class Wanted extends GameAction {
     if (bounty.rawValue < 0n) fail(`${what}.b: negative bounty`);
     return new Wanted({
       id,
-      season: expectInt32Integer(d.get("s"), `${what}.s`),
+      season: BigInt(expectInt32Integer(d.get("s"), `${what}.s`)),
       bounty,
       avatarAddress: expectAddress(d.get("a"), `${what}.a`),
     });

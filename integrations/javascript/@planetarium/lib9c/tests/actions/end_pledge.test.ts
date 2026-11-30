@@ -3,8 +3,8 @@ import { BencodexDictionary, type Value } from "@planetarium/bencodex";
 import { describe, expect, test } from "vitest";
 import { EndPledge } from "../../src/index.js";
 import { runTests } from "./common.js";
+import { bytes, expectRefused, roundTrip } from "./decode_helpers.js";
 import { agentAddress } from "./fixtures.js";
-import { bytes, expectRefused, roundTrip } from "./guild_decode_helpers.js";
 
 const T = "end_pledge";
 const cases = () => [

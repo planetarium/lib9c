@@ -108,6 +108,50 @@ export function expectInteger(v: Value | undefined, what: string): bigint {
   return v as bigint;
 }
 
+/**
+ * A lib9c `int` serialized as a Bencodex **Integer** (`(Integer)x`, or
+ * `List.Add(int)`), as opposed to the decimal Text of
+ * `StateExtensions.Serialize(int)` (see `expectIntText`). lib9c reads it back
+ * with the `Integer` → `int` conversion, which throws `OverflowException`
+ * outside the int32 range, so that range is always enforced. `range`
+ * narrows it further.
+ * @throws ActionDecodeError
+ */
+export function expectInt32Integer(
+  v: Value | undefined,
+  what: string,
+  range: { min?: number; max?: number } = {},
+): number {
+  const n = expectInteger(v, what);
+  if (n < BigInt(INT32_MIN) || n > BigInt(INT32_MAX)) {
+    fail(`${what}: out of range`);
+  }
+  if (range.min !== undefined && n < BigInt(range.min)) {
+    fail(`${what}: out of range`);
+  }
+  if (range.max !== undefined && n > BigInt(range.max)) {
+    fail(`${what}: out of range`);
+  }
+  return Number(n);
+}
+
+/**
+ * Fails when `items` has the same key twice.
+ * @throws ActionDecodeError
+ */
+export function expectDistinct<T>(
+  items: readonly T[],
+  key: (item: T) => string | number,
+  what: string,
+): void {
+  const seen = new Set<string | number>();
+  for (const item of items) {
+    const k = key(item);
+    if (seen.has(k)) fail(`${what}: duplicate ${JSON.stringify(k)}`);
+    seen.add(k);
+  }
+}
+
 export function expectNull(v: Value | undefined, what: string): null {
   if (v !== null) fail(`${what}: expected null`);
   return null;

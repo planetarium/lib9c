@@ -4,9 +4,13 @@ import {
   type Dictionary,
   type Value,
 } from "@planetarium/bencodex";
-import { expectAddress, expectGameActionRecord } from "../decoding.js";
+import {
+  expectAddress,
+  expectGameActionRecord,
+  expectInt32Integer,
+} from "../decoding.js";
 import { GameAction, type GameActionArgs } from "./common.js";
-import { checkSummonCount, expectInt32Integer } from "./growth_decoding.js";
+import { checkSummonCount } from "./growth_decoding.js";
 
 /**
  * The arguments of the `CostumeSummon` action.

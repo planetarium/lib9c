@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import {
   Battle,
   RuneSlotInfo,
-  compareGuidBytes,
+  compareGuid,
   uuidToGuidBytes,
 } from "../../src/index.js";
 import {
@@ -79,7 +79,7 @@ describe("Battle", () => {
       ["2", "20001"],
       ["5", "30001"],
     ]);
-    expect(compareGuidBytes(g1, g2)).toBe(-1);
+    expect(compareGuid(g1, g2)).toBe(-1);
   });
 
   runRoundTrips("battle", cases, (d, a) => {

@@ -4,8 +4,11 @@ import {
   type Dictionary,
   type Value,
 } from "@planetarium/bencodex";
-import { expectAddress, expectGameActionRecord } from "../decoding.js";
-import { expectInt32 } from "../integer_fields.js";
+import {
+  expectAddress,
+  expectGameActionRecord,
+  expectInt32Integer,
+} from "../decoding.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 /**
@@ -53,7 +56,7 @@ export class UnlockCombinationSlot extends GameAction {
     return new UnlockCombinationSlot({
       id,
       avatarAddress: expectAddress(d.get("a"), `${what}.a`),
-      slotIndex: expectInt32(d.get("s"), `${what}.s`),
+      slotIndex: expectInt32Integer(d.get("s"), `${what}.s`),
     });
   }
 }

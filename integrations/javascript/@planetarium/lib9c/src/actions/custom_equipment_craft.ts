@@ -1,7 +1,11 @@
 import type { Address } from "@planetarium/account";
 import type { Value } from "@planetarium/bencodex";
-import { expectAddress, expectList } from "../decoding.js";
-import { expectDistinct, expectInt32 } from "../integer_fields.js";
+import {
+  expectAddress,
+  expectDistinct,
+  expectInt32Integer,
+  expectList,
+} from "../decoding.js";
 import { PolymorphicAction } from "./common.js";
 
 /**
@@ -69,9 +73,9 @@ export class CustomEquipmentCraft extends PolymorphicAction {
       const w = `${what}[1][${i}]`;
       const l = expectList(v, w, { length: 3 });
       return {
-        recipeId: expectInt32(l[0], `${w}.recipeId`),
-        slotIndex: expectInt32(l[1], `${w}.slotIndex`),
-        iconId: expectInt32(l[2], `${w}.iconId`),
+        recipeId: expectInt32Integer(l[0], `${w}.recipeId`),
+        slotIndex: expectInt32Integer(l[1], `${w}.slotIndex`),
+        iconId: expectInt32Integer(l[2], `${w}.iconId`),
       };
     });
     expectDistinct(craftList, (c) => c.slotIndex, `${what}[1] slotIndex`);

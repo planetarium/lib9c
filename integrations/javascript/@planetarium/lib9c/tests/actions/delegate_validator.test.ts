@@ -14,7 +14,7 @@ import {
   fav,
 } from "../../src/index.js";
 import { runTests } from "./common.js";
-import { expectRefused, roundTrip } from "./guild_decode_helpers.js";
+import { expectRefused, roundTrip } from "./decode_helpers.js";
 
 Decimal.set({ toExpPos: 900000000000000 });
 

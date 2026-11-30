@@ -10,13 +10,12 @@ import {
   expectIntText,
   expectList,
 } from "../decoding.js";
-import type { RuneSlotInfo } from "../models/rune_slot_info.js";
+import { decodeGuidList, sortGuids } from "../models/guid_list.js";
 import {
-  decodeSortedGuids,
-  decodeSortedRuneInfos,
-  encodeSortedGuids,
-  encodeSortedRuneInfos,
-} from "./arena_loadout.js";
+  type RuneSlotInfo,
+  decodeRuneSlotInfos,
+  sortRuneSlotInfos,
+} from "../models/rune_slot_info.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 /** `EventDungeonBattleSweep.MaxPlayCount`. */
@@ -86,10 +85,10 @@ export class EventDungeonBattleSweep extends GameAction {
           this.eventScheduleId.toString(),
           this.eventDungeonId.toString(),
           this.eventDungeonStageId.toString(),
-          encodeSortedGuids(this.equipments),
-          encodeSortedGuids(this.costumes),
-          encodeSortedGuids(this.foods),
-          encodeSortedRuneInfos(this.runeInfos),
+          sortGuids(this.equipments),
+          sortGuids(this.costumes),
+          sortGuids(this.foods),
+          sortRuneSlotInfos(this.runeInfos).map((r) => r.serialize()),
           this.playCount.toString(),
         ],
       ],
@@ -117,10 +116,12 @@ export class EventDungeonBattleSweep extends GameAction {
       eventDungeonStageId: BigInt(
         expectIntText(l[3], `${w}.l[3](eventDungeonStageId)`),
       ),
-      equipments: decodeSortedGuids(l[4], `${w}.l[4](equipments)`),
-      costumes: decodeSortedGuids(l[5], `${w}.l[5](costumes)`),
-      foods: decodeSortedGuids(l[6], `${w}.l[6](foods)`),
-      runeInfos: decodeSortedRuneInfos(l[7], `${w}.l[7](runeInfos)`),
+      equipments: decodeGuidList(l[4], `${w}.l[4](equipments)`, {
+        sorted: true,
+      }),
+      costumes: decodeGuidList(l[5], `${w}.l[5](costumes)`, { sorted: true }),
+      foods: decodeGuidList(l[6], `${w}.l[6](foods)`, { sorted: true }),
+      runeInfos: decodeRuneSlotInfos(l[7], `${w}.l[7](runeInfos)`),
       playCount: BigInt(
         expectIntText(l[8], `${w}.l[8](playCount)`, {
           min: 1,

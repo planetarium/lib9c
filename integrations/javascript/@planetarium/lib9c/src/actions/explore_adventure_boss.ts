@@ -8,16 +8,15 @@ import {
   expectAddress,
   expectDictionary,
   expectGameActionRecord,
+  expectInt32Integer,
   expectIntText,
 } from "../decoding.js";
-import type { RuneSlotInfo } from "../models/rune_slot_info.js";
+import { decodeGuidList, sortGuids } from "../models/guid_list.js";
 import {
+  type RuneSlotInfo,
   decodeRuneSlotInfos,
-  decodeSortedGuidList,
-  expectInt32Integer,
-  sortGuids,
   sortRuneSlotInfos,
-} from "./adventure_boss_common.js";
+} from "../models/rune_slot_info.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 export type ExploreAdventureBossArgs = {
@@ -113,17 +112,18 @@ export class ExploreAdventureBoss extends GameAction {
     const { values: d, id } = expectGameActionRecord(v, keys, what);
     return new ExploreAdventureBoss({
       id,
-      season: expectInt32Integer(d.get("season"), `${what}.season`),
+      season: BigInt(expectInt32Integer(d.get("season"), `${what}.season`)),
       avatarAddress: expectAddress(
         d.get("avatarAddress"),
         `${what}.avatarAddress`,
       ),
-      costumes: decodeSortedGuidList(d.get("costumes"), `${what}.costumes`),
-      equipments: decodeSortedGuidList(
-        d.get("equipments"),
-        `${what}.equipments`,
-      ),
-      foods: decodeSortedGuidList(d.get("foods"), `${what}.foods`),
+      costumes: decodeGuidList(d.get("costumes"), `${what}.costumes`, {
+        sorted: true,
+      }),
+      equipments: decodeGuidList(d.get("equipments"), `${what}.equipments`, {
+        sorted: true,
+      }),
+      foods: decodeGuidList(d.get("foods"), `${what}.foods`, { sorted: true }),
       runeInfos: decodeRuneSlotInfos(d.get("r"), `${what}.r`),
       stageBuffId: d.has("stageBuffId")
         ? BigInt(expectIntText(d.get("stageBuffId"), `${what}.stageBuffId`))

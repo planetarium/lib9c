@@ -10,13 +10,12 @@ import {
   expectGameActionRecord,
   expectIntText,
 } from "../decoding.js";
-import type { RuneSlotInfo } from "../models/rune_slot_info.js";
+import { decodeGuidList, sortGuids } from "../models/guid_list.js";
 import {
-  decodeSortedGuids,
-  decodeSortedRuneInfos,
-  encodeSortedGuids,
-  encodeSortedRuneInfos,
-} from "./arena_loadout.js";
+  type RuneSlotInfo,
+  decodeRuneSlotInfos,
+  sortRuneSlotInfos,
+} from "../models/rune_slot_info.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 export type InfiniteTowerBattleArgs = {
@@ -79,10 +78,10 @@ export class InfiniteTowerBattle extends GameAction {
       ["avatarAddress", this.avatarAddress.toBytes()],
       ["infiniteTowerId", this.infiniteTowerId.toString()],
       ["floorId", this.floorId.toString()],
-      ["equipments", encodeSortedGuids(this.equipments)],
-      ["costumes", encodeSortedGuids(this.costumes)],
-      ["foods", encodeSortedGuids(this.foods)],
-      ["r", encodeSortedRuneInfos(this.runeInfos)],
+      ["equipments", sortGuids(this.equipments)],
+      ["costumes", sortGuids(this.costumes)],
+      ["foods", sortGuids(this.foods)],
+      ["r", sortRuneSlotInfos(this.runeInfos).map((r) => r.serialize())],
       ["buyTicketIfNeeded", this.buyTicketIfNeeded],
       ["useNcgForTicket", this.useNcgForTicket],
     ]);
@@ -116,13 +115,16 @@ export class InfiniteTowerBattle extends GameAction {
         expectIntText(values.get("infiniteTowerId"), `${w}.infiniteTowerId`),
       ),
       floorId: BigInt(expectIntText(values.get("floorId"), `${w}.floorId`)),
-      equipments: decodeSortedGuids(
-        values.get("equipments"),
-        `${w}.equipments`,
-      ),
-      costumes: decodeSortedGuids(values.get("costumes"), `${w}.costumes`),
-      foods: decodeSortedGuids(values.get("foods"), `${w}.foods`),
-      runeInfos: decodeSortedRuneInfos(values.get("r"), `${w}.r`),
+      equipments: decodeGuidList(values.get("equipments"), `${w}.equipments`, {
+        sorted: true,
+      }),
+      costumes: decodeGuidList(values.get("costumes"), `${w}.costumes`, {
+        sorted: true,
+      }),
+      foods: decodeGuidList(values.get("foods"), `${w}.foods`, {
+        sorted: true,
+      }),
+      runeInfos: decodeRuneSlotInfos(values.get("r"), `${w}.r`),
       buyTicketIfNeeded: expectBoolean(
         values.get("buyTicketIfNeeded"),
         `${w}.buyTicketIfNeeded`,

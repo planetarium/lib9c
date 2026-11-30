@@ -4,15 +4,17 @@ import {
   type Dictionary,
   type Value,
 } from "@planetarium/bencodex";
-import { expectAddress, expectGameActionRecord } from "../decoding.js";
-import type { RuneSlotInfo } from "../models/rune_slot_info.js";
 import {
-  decodeRuneSlotInfos,
-  decodeSortedGuidList,
+  expectAddress,
+  expectGameActionRecord,
   expectInt32Integer,
-  sortGuids,
+} from "../decoding.js";
+import { decodeGuidList, sortGuids } from "../models/guid_list.js";
+import {
+  type RuneSlotInfo,
+  decodeRuneSlotInfos,
   sortRuneSlotInfos,
-} from "./adventure_boss_common.js";
+} from "../models/rune_slot_info.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 export type SweepAdventureBossArgs = {
@@ -86,10 +88,10 @@ export class SweepAdventureBoss extends GameAction {
     );
     return new SweepAdventureBoss({
       id,
-      season: expectInt32Integer(d.get("s"), `${what}.s`),
+      season: BigInt(expectInt32Integer(d.get("s"), `${what}.s`)),
       avatarAddress: expectAddress(d.get("a"), `${what}.a`),
-      costumes: decodeSortedGuidList(d.get("c"), `${what}.c`),
-      equipments: decodeSortedGuidList(d.get("e"), `${what}.e`),
+      costumes: decodeGuidList(d.get("c"), `${what}.c`, { sorted: true }),
+      equipments: decodeGuidList(d.get("e"), `${what}.e`, { sorted: true }),
       runeInfos: decodeRuneSlotInfos(d.get("r"), `${what}.r`),
     });
   }

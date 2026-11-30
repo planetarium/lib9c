@@ -9,11 +9,12 @@ import {
   expectBoolean,
   expectGameActionRecord,
   expectGuid,
+  expectInt32Integer,
   expectList,
   fail,
 } from "../decoding.js";
+import { compareGuid } from "../models/guid_list.js";
 import { GameAction, type GameActionArgs } from "./common.js";
-import { compareDotnetGuid, expectInt32Integer } from "./growth_decoding.js";
 
 /**
  * `ItemSubType`s `Synthesize` accepts as material (`Synthesize.EnableSubTypes`).
@@ -73,7 +74,7 @@ export class Synthesize extends GameAction {
   }: SynthesizeArgs) {
     super({ id });
     this.avatarAddress = avatarAddress;
-    this.materialIds = [...materialIds].sort(compareDotnetGuid);
+    this.materialIds = [...materialIds].sort(compareGuid);
     this.chargeAp = chargeAp;
     this.materialGradeId = materialGradeId;
     this.materialItemSubTypeId = materialItemSubTypeId;
@@ -113,7 +114,7 @@ export class Synthesize extends GameAction {
       (v, i) => expectGuid(v, `${what}.m[${i}]`),
     );
     for (let i = 1; i < materialIds.length; i++) {
-      if (compareDotnetGuid(materialIds[i - 1], materialIds[i]) >= 0) {
+      if (compareGuid(materialIds[i - 1], materialIds[i]) >= 0) {
         fail(`${what}.m[${i}]: not in ascending order or repeated`);
       }
     }

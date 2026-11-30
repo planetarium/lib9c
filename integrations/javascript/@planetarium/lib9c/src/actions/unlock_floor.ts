@@ -8,8 +8,8 @@ import {
   expectAddress,
   expectBoolean,
   expectGameActionRecord,
+  expectInt32Integer,
 } from "../decoding.js";
-import { expectInt32Integer } from "./adventure_boss_common.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 export type UnlockFloorArgs = {
@@ -60,7 +60,7 @@ export class UnlockFloor extends GameAction {
     const { values: d, id } = expectGameActionRecord(v, ["s", "a", "u"], what);
     return new UnlockFloor({
       id,
-      season: expectInt32Integer(d.get("s"), `${what}.s`),
+      season: BigInt(expectInt32Integer(d.get("s"), `${what}.s`)),
       avatarAddress: expectAddress(d.get("a"), `${what}.a`),
       useNcg: expectBoolean(d.get("u"), `${what}.u`),
     });

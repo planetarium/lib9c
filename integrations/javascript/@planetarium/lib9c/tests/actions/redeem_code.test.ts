@@ -1,8 +1,8 @@
 import { BencodexDictionary, type Value } from "@planetarium/bencodex";
 import { describe, expect, test } from "vitest";
 import { RedeemCode, uuidToGuidBytes } from "../../src/index.js";
-import { bytes, expectRefused, roundTrip } from "./claims_decode_helpers.js";
 import { runTests } from "./common.js";
+import { bytes, expectRefused, roundTrip } from "./decode_helpers.js";
 import { avatarAddress } from "./fixtures.js";
 
 const T = "redeem_code3";

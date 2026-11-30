@@ -3,7 +3,7 @@ import { BencodexDictionary, type Value } from "@planetarium/bencodex";
 import { describe, expect, test } from "vitest";
 import { MoveGuild } from "../../src/index.js";
 import { runTests } from "./common.js";
-import { bytes, expectRefused, roundTrip } from "./guild_decode_helpers.js";
+import { bytes, expectRefused, roundTrip } from "./decode_helpers.js";
 
 const T = "move_guild";
 const guildAddress = Address.fromHex(
