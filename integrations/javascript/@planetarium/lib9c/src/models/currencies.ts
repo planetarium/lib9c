@@ -61,6 +61,18 @@ export const GARAGE: Currency = {
 };
 
 /**
+ * GUILD_GOLD is the currency delegated to validators and guilds.
+ * `Currencies.GuildGold` in lib9c: `Currency.Uncapped("GUILD_GOLD", 18, null)`.
+ */
+export const GUILD_GOLD: Currency = {
+  ticker: "GUILD_GOLD",
+  decimalPlaces: 18,
+  minters: null,
+  maximumSupply: null,
+  totalSupplyTrackable: true,
+};
+
+/**
  * Creates a new `FungibleAssetValue` with the given `currency` and `number-like` values.
  * If the `number-like` value is a `string`, it is parsed and multiplied by 10 times `currency.decimalPlaces` to return the FungibleAssetValue.
  * The same is true if it is a `number`. However, in the case of `number`, beware of the possibility of an incorrect decimal value.
