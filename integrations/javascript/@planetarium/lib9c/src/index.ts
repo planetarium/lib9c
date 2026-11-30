@@ -71,6 +71,16 @@ export {
   MintAssets,
   type MintAssetsArgs,
 } from "./actions/mint_assets.js";
+export {
+  UnloadFromMyGarages,
+  type UnloadFromMyGaragesArgs,
+} from "./actions/unload_from_my_garages.js";
+export { BurnAsset, type BurnAssetArgs } from "./actions/burn_asset.js";
+export {
+  IssueToken,
+  type IssueTokenArgs,
+  type IssueTokenItem,
+} from "./actions/issue_token.js";
 export { makeTx, type TxMetadataProvider } from "./tx/common.js";
 export {
   ActionDecodeError,

@@ -1,14 +1,20 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
 import { ApprovePledge } from "./actions/approve_pledge.js";
+import { BurnAsset } from "./actions/burn_asset.js";
 import type { PolymorphicAction } from "./actions/common.js";
 import { DelegateValidator } from "./actions/delegate_validator.js";
+import { DeliverToOtherGarages } from "./actions/deliver_to_others_garages.js";
 import { EndPledge } from "./actions/end_pledge.js";
+import { IssueToken } from "./actions/issue_token.js";
 import { JoinGuild } from "./actions/join_guild.js";
+import { LoadIntoMyGarages } from "./actions/load_into_my_garages.js";
 import { MakeGuild } from "./actions/make_guild.js";
 import { MoveGuild } from "./actions/move_guild.js";
 import { QuitGuild } from "./actions/quit_guild.js";
 import { RequestPledge } from "./actions/request_pledge.js";
+import { Stake } from "./actions/stake.js";
 import { UndelegateValidator } from "./actions/undelegate_validator.js";
+import { UnloadFromMyGarages } from "./actions/unload_from_my_garages.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
 
 /**
@@ -23,6 +29,7 @@ export type ActionValuesDecoder = (values: Value) => PolymorphicAction;
  * version of an action is refused.
  */
 const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
+  // guild
   delegate_validator: DelegateValidator.decode,
   undelegate_validator: UndelegateValidator.decode,
   make_guild: MakeGuild.decode,
@@ -32,6 +39,13 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   request_pledge: RequestPledge.decode,
   end_pledge: EndPledge.decode,
   approve_pledge: ApprovePledge.decode,
+  // garage
+  load_into_my_garages: LoadIntoMyGarages.decode,
+  unload_from_my_garages: UnloadFromMyGarages.decode,
+  deliver_to_others_garages: DeliverToOtherGarages.decode,
+  stake3: Stake.decode,
+  burn_asset: BurnAsset.decode,
+  issue_token: IssueToken.decode,
 };
 
 /** type_ids `decodeAction` understands. */

@@ -51,13 +51,15 @@ export const CRYSTAL: Currency = {
 /**
  * GARAGE is the currency used to make items or fungible asset values able to transfer to others.
  * See [NCIP-16](https://github.com/planetarium/NCIPs/blob/main/NCIP/ncip-16.md)
+ * `Currencies.Garage` in lib9c: `Currency.Uncapped("GARAGE", 18, null)`, so its
+ * total supply is tracked.
  */
 export const GARAGE: Currency = {
   ticker: "GARAGE",
   decimalPlaces: 18,
   minters: null,
   maximumSupply: null,
-  totalSupplyTrackable: false,
+  totalSupplyTrackable: true,
 };
 
 /**
