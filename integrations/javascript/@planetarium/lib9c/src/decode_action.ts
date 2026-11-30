@@ -5,6 +5,7 @@ import { BurnAsset } from "./actions/burn_asset.js";
 import { BuyProduct } from "./actions/buy_product.js";
 import { CancelProductRegistration } from "./actions/cancel_product_registration.js";
 import { ChargeActionPoint } from "./actions/charge_action_point.js";
+import { ClaimAdventureBossReward } from "./actions/claim_adventure_boss_reward.js";
 import { ClaimStakeReward } from "./actions/claim_stake_reward.js";
 import { CombinationConsumable } from "./actions/combination_consumable.js";
 import { CombinationEquipment } from "./actions/combination_equipment.js";
@@ -15,6 +16,7 @@ import { DelegateValidator } from "./actions/delegate_validator.js";
 import { DeliverToOtherGarages } from "./actions/deliver_to_others_garages.js";
 import { EndPledge } from "./actions/end_pledge.js";
 import { EventDungeonBattle } from "./actions/event_dungeon_battle.js";
+import { ExploreAdventureBoss } from "./actions/explore_adventure_boss.js";
 import { Grinding } from "./actions/grinding.js";
 import { HackAndSlash } from "./actions/hack_and_slash.js";
 import { HackAndSlashSweep } from "./actions/hack_and_slash_sweep.js";
@@ -32,10 +34,13 @@ import { ReRegisterProduct } from "./actions/re_register_product.js";
 import { RegisterProduct } from "./actions/register_product.js";
 import { RequestPledge } from "./actions/request_pledge.js";
 import { Stake } from "./actions/stake.js";
+import { SweepAdventureBoss } from "./actions/sweep_adventure_boss.js";
 import { TransferAsset } from "./actions/transfer_asset.js";
 import { TransferAssets } from "./actions/transfer_assets.js";
 import { UndelegateValidator } from "./actions/undelegate_validator.js";
 import { UnloadFromMyGarages } from "./actions/unload_from_my_garages.js";
+import { UnlockFloor } from "./actions/unlock_floor.js";
+import { Wanted } from "./actions/wanted.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
 
 /**
@@ -91,6 +96,12 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   grinding2: Grinding.decode,
   transfer_asset5: TransferAsset.decode,
   transfer_assets3: TransferAssets.decode,
+  // advboss
+  wanted: Wanted.decode,
+  unlock_floor: UnlockFloor.decode,
+  explore_adventure_boss: ExploreAdventureBoss.decode,
+  sweep_adventure_boss: SweepAdventureBoss.decode,
+  claim_adventure_boss_reward: ClaimAdventureBossReward.decode,
 };
 
 /** type_ids `decodeAction` understands. */
