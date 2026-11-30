@@ -1,5 +1,6 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
 import { ApprovePledge } from "./actions/approve_pledge.js";
+import { AuraSummon } from "./actions/aura_summon.js";
 import { BattleArena } from "./actions/battle_arena.js";
 import { BurnAsset } from "./actions/burn_asset.js";
 import { BuyProduct } from "./actions/buy_product.js";
@@ -10,6 +11,7 @@ import { ClaimStakeReward } from "./actions/claim_stake_reward.js";
 import { CombinationConsumable } from "./actions/combination_consumable.js";
 import { CombinationEquipment } from "./actions/combination_equipment.js";
 import type { PolymorphicAction } from "./actions/common.js";
+import { CostumeSummon } from "./actions/costume_summon.js";
 import { CreateAvatar } from "./actions/create_avatar.js";
 import { DailyReward } from "./actions/daily_reward.js";
 import { DelegateValidator } from "./actions/delegate_validator.js";
@@ -27,19 +29,24 @@ import { JoinGuild } from "./actions/join_guild.js";
 import { LoadIntoMyGarages } from "./actions/load_into_my_garages.js";
 import { MakeGuild } from "./actions/make_guild.js";
 import { MoveGuild } from "./actions/move_guild.js";
+import { PetEnhancement } from "./actions/pet_enhancement.js";
 import { QuitGuild } from "./actions/quit_guild.js";
 import { Raid } from "./actions/raid.js";
 import { RapidCombination } from "./actions/rapid_combination.js";
 import { ReRegisterProduct } from "./actions/re_register_product.js";
 import { RegisterProduct } from "./actions/register_product.js";
 import { RequestPledge } from "./actions/request_pledge.js";
+import { RuneEnhancement } from "./actions/rune_enhancement.js";
+import { RuneSummon } from "./actions/rune_summon.js";
 import { Stake } from "./actions/stake.js";
 import { SweepAdventureBoss } from "./actions/sweep_adventure_boss.js";
+import { Synthesize } from "./actions/synthesize.js";
 import { TransferAsset } from "./actions/transfer_asset.js";
 import { TransferAssets } from "./actions/transfer_assets.js";
 import { UndelegateValidator } from "./actions/undelegate_validator.js";
 import { UnloadFromMyGarages } from "./actions/unload_from_my_garages.js";
 import { UnlockFloor } from "./actions/unlock_floor.js";
+import { UnlockRuneSlot } from "./actions/unlock_rune_slot.js";
 import { Wanted } from "./actions/wanted.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
 
@@ -102,6 +109,14 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   explore_adventure_boss: ExploreAdventureBoss.decode,
   sweep_adventure_boss: SweepAdventureBoss.decode,
   claim_adventure_boss_reward: ClaimAdventureBossReward.decode,
+  // growth
+  runeEnhancement2: RuneEnhancement.decode,
+  unlock_rune_slot: UnlockRuneSlot.decode,
+  aura_summon: AuraSummon.decode,
+  rune_summon: RuneSummon.decode,
+  costume_summon: CostumeSummon.decode,
+  synthesize: Synthesize.decode,
+  pet_enhancement: PetEnhancement.decode,
 };
 
 /** type_ids `decodeAction` understands. */
