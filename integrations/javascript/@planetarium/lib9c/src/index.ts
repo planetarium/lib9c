@@ -71,6 +71,20 @@ export {
   MintAssets,
   type MintAssetsArgs,
 } from "./actions/mint_assets.js";
+export {
+  ClaimGifts,
+  type ClaimGiftsArgs,
+} from "./actions/claim_gifts.js";
+export {
+  ClaimPatrolReward,
+  type ClaimPatrolRewardArgs,
+} from "./actions/claim_patrol_reward.js";
+export { ClaimReward } from "./actions/claim_reward.js";
+export { ClaimUnbonded } from "./actions/claim_unbonded.js";
+export {
+  RedeemCode,
+  type RedeemCodeArgs,
+} from "./actions/redeem_code.js";
 export { makeTx, type TxMetadataProvider } from "./tx/common.js";
 export {
   ActionDecodeError,

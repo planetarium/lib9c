@@ -1,5 +1,11 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
+import { ClaimGifts } from "./actions/claim_gifts.js";
+import { ClaimItems } from "./actions/claim_items.js";
+import { ClaimPatrolReward } from "./actions/claim_patrol_reward.js";
+import { ClaimReward } from "./actions/claim_reward.js";
+import { ClaimUnbonded } from "./actions/claim_unbonded.js";
 import type { PolymorphicAction } from "./actions/common.js";
+import { RedeemCode } from "./actions/redeem_code.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
 
 /**
@@ -13,7 +19,14 @@ export type ActionValuesDecoder = (values: Value) => PolymorphicAction;
  * `decode(values)`. Only these exact type_ids are decodable; any other
  * version of an action is refused.
  */
-const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {};
+const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
+  claim_gifts: ClaimGifts.decode,
+  claim_patrol_reward: ClaimPatrolReward.decode,
+  claim_reward: ClaimReward.decode,
+  claim_unbonded: ClaimUnbonded.decode,
+  redeem_code3: RedeemCode.decode,
+  claim_items: ClaimItems.decode,
+};
 
 /** type_ids `decodeAction` understands. */
 export const decodableTypeIds = (): readonly string[] => Object.keys(DECODERS);
