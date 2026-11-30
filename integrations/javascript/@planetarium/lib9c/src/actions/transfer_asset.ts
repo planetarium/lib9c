@@ -46,6 +46,14 @@ export type TransferAssetArgs = {
    * In the WNCG bridge case, it should have an Ethereum address to receive WNCG.
    */
   memo?: string | null;
+
+  /**
+   * Ignored. Kept only so code written for earlier versions, which sent an
+   * `id`, still type-checks.
+   * @deprecated lib9c's `TransferAsset` is an `ActionBase` and has no `id`;
+   * it is no longer serialized.
+   */
+  id?: Uint8Array;
 };
 
 /**

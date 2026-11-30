@@ -80,6 +80,22 @@ describe("TransferAsset", () => {
       expect(valuesOf(cases[0]).has("id")).toBe(false);
     });
 
+    test("ignores the deprecated id argument", () => {
+      const withId = new TransferAsset({
+        sender: agentAddress,
+        recipient: patronAddress,
+        amount: fav(NCG, 1),
+        id: uuidToGuidBytes("ae195a5e-b43f-4c6d-8fd3-9f38311a45eb"),
+      });
+      const withoutId = new TransferAsset({
+        sender: agentAddress,
+        recipient: patronAddress,
+        amount: fav(NCG, 1),
+      });
+      expect(valuesOf(withId).has("id")).toBe(false);
+      expect(withId.serialize()).toEqual(withoutId.serialize());
+    });
+
     const base = valuesOf(cases[1]);
     const refuse = (values: ReturnType<typeof valuesOf>) =>
       expectRefused("transfer_asset5", TransferAsset.decode, values);
