@@ -14,6 +14,7 @@ import { avatarAddress } from "./fixtures.js";
 import {
   type Check,
   currencyWithUnknownKey,
+  fakeNcgPrices,
   favHex,
   favProduct,
   hex,
@@ -87,6 +88,7 @@ describe("BuyProduct", () => {
   describe("strict decoding", () =>
     run(
       rejects([
+        ...fakeNcgPrices("price", (f) => info(0, 1, f)),
         ["an extra key", () => withValues(base, { ...valuesOf(base), x: 1n })],
         [
           "a c key (buy has none)",

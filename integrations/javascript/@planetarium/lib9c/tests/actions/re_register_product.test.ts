@@ -16,6 +16,7 @@ import { avatarAddress, patronAddress } from "./fixtures.js";
 import {
   type Check,
   assetRegister,
+  fakeNcgPrices,
   favHex,
   favProduct,
   guid,
@@ -122,6 +123,8 @@ describe("ReRegisterProduct", () => {
   describe("strict decoding", () =>
     run(
       rejects([
+        ...fakeNcgPrices("register price", (f) => side(0, 1, 1, f)),
+        ...fakeNcgPrices("product price", (f) => side(0, 0, 1, f)),
         ["an extra key", () => withValues(base, { ...valuesOf(base), x: 1n })],
         ["missing c", () => tamper(base, "c", () => undefined)],
         ["missing r", () => tamper(base, "r", () => undefined)],

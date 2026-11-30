@@ -13,6 +13,7 @@ import {
   expectIntText,
   expectList,
   fail,
+  isNcg,
 } from "../decoding.js";
 import { ITEM_SUB_TYPES, type ItemSubType } from "./item_sub_type.js";
 
@@ -41,22 +42,15 @@ function checkGuid(id: Uint8Array, what: string): void {
 }
 
 /**
- * A market price. lib9c compares it with the chain's gold currency (NCG, a
- * legacy currency with 2 decimal places), so anything else can never be paid;
- * it is refused here so that no other currency is ever shown as a price. The
- * minters differ by network and are not checked.
+ * A market price. lib9c compares it with the chain's gold currency (NCG), so
+ * anything else can never be paid; it is refused here so that no other
+ * currency is ever shown as a price. Only the exact NCG of a network is
+ * accepted (`NCG` on Odin, `MINTERLESS_NCG` on Heimdall): an "NCG" with
+ * another minter is a different currency that merely looks the same.
  */
 function decodePrice(v: Value | undefined, what: string): FungibleAssetValue {
   const price = decodeFungibleAssetValue(v, what);
-  const c = price.currency;
-  if (
-    c.ticker !== "NCG" ||
-    c.decimalPlaces !== 2 ||
-    c.totalSupplyTrackable ||
-    c.maximumSupply !== null
-  ) {
-    fail(`${what}: the price must be in NCG`);
-  }
+  if (!isNcg(price.currency)) fail(`${what}: the price must be in NCG`);
   if (price.rawValue <= 0n) fail(`${what}: the price must be positive`);
   return price;
 }

@@ -16,6 +16,7 @@ import {
   type Check,
   assetRegister,
   currencyWithUnknownKey,
+  fakeNcgPrices,
   favHex,
   guid,
   hex,
@@ -103,6 +104,7 @@ describe("RegisterProduct", () => {
   describe("strict decoding", () =>
     run(
       rejects([
+        ...fakeNcgPrices("price", (f) => info(0, 1, f)),
         ["an extra key", () => withValues(base, { ...valuesOf(base), x: 1n })],
         ["missing c", () => tamper(base, "c", () => undefined)],
         ["missing r", () => tamper(base, "r", () => undefined)],

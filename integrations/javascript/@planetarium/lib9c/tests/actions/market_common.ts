@@ -176,3 +176,31 @@ export function rejects(cases: [string, () => Value][]): Check[] {
     () => expect(() => decodeAction(make())).toThrow(ActionDecodeError),
   ]);
 }
+
+/**
+ * Currencies that look like NCG but are not the NCG of any network (Odin's
+ * `NCG` or Heimdall's `MINTERLESS_NCG`): a price in one must be refused.
+ */
+export const FAKE_NCGS: readonly [string, Currency][] = [
+  [
+    "NCG with another minter",
+    { ...NCG, minters: new Set([new Uint8Array(20).fill(0x01)]) },
+  ],
+  [
+    "NCG with two minters",
+    {
+      ...NCG,
+      minters: new Set([...(NCG.minters ?? []), new Uint8Array(20).fill(0x01)]),
+    },
+  ],
+];
+
+/** Refusals: the price at `at` replaced with 10 of each fake NCG. */
+export const fakeNcgPrices = (
+  label: string,
+  at: (f: (v: Value) => Value) => () => Value,
+): [string, () => Value][] =>
+  FAKE_NCGS.map(([name, currency]) => [
+    `${label} in ${name}`,
+    at(() => encodeFungibleAssetValue(fav(currency, 10))),
+  ]);

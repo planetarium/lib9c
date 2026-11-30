@@ -1,10 +1,14 @@
-import { type Value, areValuesEqual } from "@planetarium/bencodex";
+import type { Value } from "@planetarium/bencodex";
 import {
   type FungibleAssetValue,
-  encodeCurrency,
   encodeFungibleAssetValue,
 } from "@planetarium/tx";
-import { decodeFungibleAssetValue, expectList, fail } from "../decoding.js";
+import {
+  decodeFungibleAssetValue,
+  expectList,
+  fail,
+  isSameCurrency,
+} from "../decoding.js";
 import { GUILD_GOLD } from "../models/currencies.js";
 import { PolymorphicAction } from "./common.js";
 
@@ -51,12 +55,7 @@ export class DelegateValidator extends PolymorphicAction {
     const what = "delegate_validator.values";
     const list = expectList(values, what, { length: 1 });
     const amount = decodeFungibleAssetValue(list[0], `${what}[0]`);
-    if (
-      !areValuesEqual(
-        encodeCurrency(amount.currency),
-        encodeCurrency(GUILD_GOLD),
-      )
-    ) {
+    if (!isSameCurrency(amount.currency, GUILD_GOLD)) {
       fail(`${what}[0]: currency must be GUILD_GOLD`);
     }
     if (amount.rawValue <= 0n) fail(`${what}[0]: amount must be positive`);

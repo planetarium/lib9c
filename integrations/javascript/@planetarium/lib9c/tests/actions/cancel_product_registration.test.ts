@@ -12,6 +12,7 @@ import { avatarAddress } from "./fixtures.js";
 import {
   type Check,
   currencyWithUnknownKey,
+  fakeNcgPrices,
   favHex,
   favProduct,
   hex,
@@ -92,6 +93,7 @@ describe("CancelProductRegistration", () => {
   describe("strict decoding", () =>
     run(
       rejects([
+        ...fakeNcgPrices("price", (f) => info(2, 1, f)),
         ["an extra key", () => withValues(base, { ...valuesOf(base), x: 1n })],
         ["missing c", () => tamper(base, "c", () => undefined)],
         ["c as integer", () => tamper(base, "c", () => 1n)],

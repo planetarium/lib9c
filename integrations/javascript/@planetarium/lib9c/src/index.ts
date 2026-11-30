@@ -80,6 +80,8 @@ export {
   ActionDecodeError,
   decodeCurrency,
   decodeFungibleAssetValue,
+  isNcg,
+  isSameCurrency,
 } from "./decoding.js";
 export {
   type ActionValuesDecoder,

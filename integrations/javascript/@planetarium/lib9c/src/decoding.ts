@@ -4,6 +4,7 @@ import {
   type Key,
   type Value,
   areValuesEqual,
+  encode,
   isDictionary,
 } from "@planetarium/bencodex";
 import {
@@ -12,6 +13,7 @@ import {
   encodeCurrency,
   encodeFungibleAssetValue,
 } from "@planetarium/tx";
+import { MINTERLESS_NCG, NCG } from "./models/currencies.js";
 
 /**
  * Thrown when a value is not exactly the shape an action decoder expects.
@@ -292,4 +294,27 @@ export function expectGameActionRecord(
 ): { values: Dictionary; id: Uint8Array } {
   const d = expectRecord(v, [...keys, "id"], what);
   return { values: d, id: expectGuid(d.get("id"), `${what}.id`) };
+}
+
+/**
+ * Whether `a` and `b` are the same currency on chain: their Bencodex
+ * encodings (ticker, decimal places, minters, maximum supply and total supply
+ * tracking) are byte for byte equal. A currency with the same ticker but a
+ * different minter is a different currency.
+ */
+export function isSameCurrency(a: Currency, b: Currency): boolean {
+  const x = encode(encodeCurrency(a));
+  const y = encode(encodeCurrency(b));
+  return x.length === y.length && x.every((byte, i) => byte === y[i]);
+}
+
+/**
+ * Whether `currency` is exactly NCG as one of the networks defines it: `NCG`
+ * (Odin, with its minter) or `MINTERLESS_NCG` (Heimdall). Any other "NCG"
+ * (another minter, more minters, other decimal places) is not.
+ */
+export function isNcg(currency: Currency): boolean {
+  return (
+    isSameCurrency(currency, NCG) || isSameCurrency(currency, MINTERLESS_NCG)
+  );
 }

@@ -3,12 +3,9 @@ import {
   BencodexDictionary,
   type Dictionary,
   type Value,
-  areValuesEqual,
 } from "@planetarium/bencodex";
 import {
-  type Currency,
   type FungibleAssetValue,
-  encodeCurrency,
   encodeFungibleAssetValue,
 } from "@planetarium/tx";
 import {
@@ -17,8 +14,8 @@ import {
   expectGameActionRecord,
   expectInt32Integer,
   fail,
+  isNcg,
 } from "../decoding.js";
-import { MINTERLESS_NCG, NCG } from "../models/currencies.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 export type WantedArgs = {
@@ -29,14 +26,6 @@ export type WantedArgs = {
   /** The avatar that puts the bounty. */
   avatarAddress: Address;
 } & GameActionArgs;
-
-const isNcg = (currency: Currency): boolean => {
-  const encoded = encodeCurrency(currency);
-  return (
-    areValuesEqual(encoded, encodeCurrency(NCG)) ||
-    areValuesEqual(encoded, encodeCurrency(MINTERLESS_NCG))
-  );
-};
 
 /**
  * The `wanted` action (lib9c `Nekoyume.Action.AdventureBoss.Wanted`): puts a
