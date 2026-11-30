@@ -1,16 +1,22 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
 import { ApprovePledge } from "./actions/approve_pledge.js";
+import { BattleArena } from "./actions/battle_arena.js";
 import { BurnAsset } from "./actions/burn_asset.js";
 import type { PolymorphicAction } from "./actions/common.js";
 import { DelegateValidator } from "./actions/delegate_validator.js";
 import { DeliverToOtherGarages } from "./actions/deliver_to_others_garages.js";
 import { EndPledge } from "./actions/end_pledge.js";
+import { EventDungeonBattle } from "./actions/event_dungeon_battle.js";
+import { HackAndSlash } from "./actions/hack_and_slash.js";
+import { HackAndSlashSweep } from "./actions/hack_and_slash_sweep.js";
 import { IssueToken } from "./actions/issue_token.js";
+import { JoinArena } from "./actions/join_arena.js";
 import { JoinGuild } from "./actions/join_guild.js";
 import { LoadIntoMyGarages } from "./actions/load_into_my_garages.js";
 import { MakeGuild } from "./actions/make_guild.js";
 import { MoveGuild } from "./actions/move_guild.js";
 import { QuitGuild } from "./actions/quit_guild.js";
+import { Raid } from "./actions/raid.js";
 import { RequestPledge } from "./actions/request_pledge.js";
 import { Stake } from "./actions/stake.js";
 import { UndelegateValidator } from "./actions/undelegate_validator.js";
@@ -46,6 +52,13 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   stake3: Stake.decode,
   burn_asset: BurnAsset.decode,
   issue_token: IssueToken.decode,
+  // battle
+  hack_and_slash22: HackAndSlash.decode,
+  hack_and_slash_sweep10: HackAndSlashSweep.decode,
+  battle_arena15: BattleArena.decode,
+  join_arena4: JoinArena.decode,
+  raid7: Raid.decode,
+  event_dungeon_battle6: EventDungeonBattle.decode,
 };
 
 /** type_ids `decodeAction` understands. */

@@ -53,7 +53,11 @@ export {
 } from "./models/currencies.js";
 export { HashDigest, type AlgorithmNames } from "./models/hashdigest.js";
 export { ODIN_GENESIS_HASH, HEIMDALL_GENESIS_HASH } from "./models/networks.js";
-export { RuneSlotInfo } from "./models/rune_slot_info.js";
+export {
+  RuneSlotInfo,
+  decodeRuneSlotInfos,
+  sortRuneSlotInfos,
+} from "./models/rune_slot_info.js";
 
 export {
   CreateAvatar,
@@ -71,16 +75,6 @@ export {
   MintAssets,
   type MintAssetsArgs,
 } from "./actions/mint_assets.js";
-export {
-  UnloadFromMyGarages,
-  type UnloadFromMyGaragesArgs,
-} from "./actions/unload_from_my_garages.js";
-export { BurnAsset, type BurnAssetArgs } from "./actions/burn_asset.js";
-export {
-  IssueToken,
-  type IssueTokenArgs,
-  type IssueTokenItem,
-} from "./actions/issue_token.js";
 export { makeTx, type TxMetadataProvider } from "./tx/common.js";
 export {
   ActionDecodeError,
@@ -110,3 +104,27 @@ export {
 } from "./actions/request_pledge.js";
 export { EndPledge, type EndPledgeArgs } from "./actions/end_pledge.js";
 export { GUILD_GOLD } from "./models/currencies.js";
+export {
+  UnloadFromMyGarages,
+  type UnloadFromMyGaragesArgs,
+} from "./actions/unload_from_my_garages.js";
+export { BurnAsset, type BurnAssetArgs } from "./actions/burn_asset.js";
+export {
+  IssueToken,
+  type IssueTokenArgs,
+  type IssueTokenItem,
+} from "./actions/issue_token.js";
+export {
+  HackAndSlashSweep,
+  type HackAndSlashSweepArgs,
+} from "./actions/hack_and_slash_sweep.js";
+export {
+  BattleArena,
+  type BattleArenaArgs,
+} from "./actions/battle_arena.js";
+export { Raid, type RaidArgs } from "./actions/raid.js";
+export {
+  EventDungeonBattle,
+  type EventDungeonBattleArgs,
+} from "./actions/event_dungeon_battle.js";
+export { compareGuid, decodeGuidList, sortGuids } from "./models/guid_list.js";
