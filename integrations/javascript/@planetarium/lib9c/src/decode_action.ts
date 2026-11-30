@@ -1,5 +1,14 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
+import { ApprovePledge } from "./actions/approve_pledge.js";
 import type { PolymorphicAction } from "./actions/common.js";
+import { DelegateValidator } from "./actions/delegate_validator.js";
+import { EndPledge } from "./actions/end_pledge.js";
+import { JoinGuild } from "./actions/join_guild.js";
+import { MakeGuild } from "./actions/make_guild.js";
+import { MoveGuild } from "./actions/move_guild.js";
+import { QuitGuild } from "./actions/quit_guild.js";
+import { RequestPledge } from "./actions/request_pledge.js";
+import { UndelegateValidator } from "./actions/undelegate_validator.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
 
 /**
@@ -13,7 +22,17 @@ export type ActionValuesDecoder = (values: Value) => PolymorphicAction;
  * `decode(values)`. Only these exact type_ids are decodable; any other
  * version of an action is refused.
  */
-const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {};
+const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
+  delegate_validator: DelegateValidator.decode,
+  undelegate_validator: UndelegateValidator.decode,
+  make_guild: MakeGuild.decode,
+  join_guild: JoinGuild.decode,
+  move_guild: MoveGuild.decode,
+  quit_guild: QuitGuild.decode,
+  request_pledge: RequestPledge.decode,
+  end_pledge: EndPledge.decode,
+  approve_pledge: ApprovePledge.decode,
+};
 
 /** type_ids `decodeAction` understands. */
 export const decodableTypeIds = (): readonly string[] => Object.keys(DECODERS);
