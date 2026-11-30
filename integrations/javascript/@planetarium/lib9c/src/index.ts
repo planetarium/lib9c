@@ -72,3 +72,13 @@ export {
   type MintAssetsArgs,
 } from "./actions/mint_assets.js";
 export { makeTx, type TxMetadataProvider } from "./tx/common.js";
+export {
+  ActionDecodeError,
+  decodeCurrency,
+  decodeFungibleAssetValue,
+} from "./decoding.js";
+export {
+  type ActionValuesDecoder,
+  decodableTypeIds,
+  decodeAction,
+} from "./decode_action.js";
