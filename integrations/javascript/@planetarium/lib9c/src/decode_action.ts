@@ -1,6 +1,7 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
 import { ApprovePledge } from "./actions/approve_pledge.js";
 import { AuraSummon } from "./actions/aura_summon.js";
+import { Battle } from "./actions/battle.js";
 import { BattleArena } from "./actions/battle_arena.js";
 import { BurnAsset } from "./actions/burn_asset.js";
 import { BuyProduct } from "./actions/buy_product.js";
@@ -10,9 +11,11 @@ import { ClaimAdventureBossReward } from "./actions/claim_adventure_boss_reward.
 import { ClaimGifts } from "./actions/claim_gifts.js";
 import { ClaimItems } from "./actions/claim_items.js";
 import { ClaimPatrolReward } from "./actions/claim_patrol_reward.js";
+import { ClaimRaidReward } from "./actions/claim_raid_reward.js";
 import { ClaimReward } from "./actions/claim_reward.js";
 import { ClaimStakeReward } from "./actions/claim_stake_reward.js";
 import { ClaimUnbonded } from "./actions/claim_unbonded.js";
+import { ClaimWorldBossReward } from "./actions/claim_world_boss_reward.js";
 import { CombinationConsumable } from "./actions/combination_consumable.js";
 import { CombinationEquipment } from "./actions/combination_equipment.js";
 import type { PolymorphicAction } from "./actions/common.js";
@@ -23,10 +26,13 @@ import { DelegateValidator } from "./actions/delegate_validator.js";
 import { DeliverToOtherGarages } from "./actions/deliver_to_others_garages.js";
 import { EndPledge } from "./actions/end_pledge.js";
 import { EventDungeonBattle } from "./actions/event_dungeon_battle.js";
+import { EventDungeonBattleSweep } from "./actions/event_dungeon_battle_sweep.js";
 import { ExploreAdventureBoss } from "./actions/explore_adventure_boss.js";
 import { Grinding } from "./actions/grinding.js";
 import { HackAndSlash } from "./actions/hack_and_slash.js";
+import { HackAndSlashRandomBuff } from "./actions/hack_and_slash_random_buff.js";
 import { HackAndSlashSweep } from "./actions/hack_and_slash_sweep.js";
+import { InfiniteTowerBattle } from "./actions/infinite_tower_battle.js";
 import { IssueToken } from "./actions/issue_token.js";
 import { ItemEnhancement } from "./actions/item_enhancement.js";
 import { JoinArena } from "./actions/join_arena.js";
@@ -130,6 +136,13 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   claim_unbonded: ClaimUnbonded.decode,
   redeem_code3: RedeemCode.decode,
   claim_items: ClaimItems.decode,
+  // arena
+  battle: Battle.decode,
+  infinite_tower_battle: InfiniteTowerBattle.decode,
+  hack_and_slash_random_buff: HackAndSlashRandomBuff.decode,
+  claim_world_boss_reward: ClaimWorldBossReward.decode,
+  claim_raid_reward: ClaimRaidReward.decode,
+  event_dungeon_battle_sweep: EventDungeonBattleSweep.decode,
 };
 
 /** type_ids `decodeAction` understands. */
