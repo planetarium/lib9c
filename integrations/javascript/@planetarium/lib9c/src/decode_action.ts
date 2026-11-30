@@ -1,4 +1,5 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
+import { ActivateCollection } from "./actions/activate_collection.js";
 import { ApprovePledge } from "./actions/approve_pledge.js";
 import { AuraSummon } from "./actions/aura_summon.js";
 import { Battle } from "./actions/battle.js";
@@ -21,12 +22,15 @@ import { CombinationEquipment } from "./actions/combination_equipment.js";
 import type { PolymorphicAction } from "./actions/common.js";
 import { CostumeSummon } from "./actions/costume_summon.js";
 import { CreateAvatar } from "./actions/create_avatar.js";
+import { CustomEquipmentCraft } from "./actions/custom_equipment_craft.js";
 import { DailyReward } from "./actions/daily_reward.js";
 import { DelegateValidator } from "./actions/delegate_validator.js";
 import { DeliverToOtherGarages } from "./actions/deliver_to_others_garages.js";
 import { EndPledge } from "./actions/end_pledge.js";
+import { EventConsumableItemCrafts } from "./actions/event_consumable_item_crafts.js";
 import { EventDungeonBattle } from "./actions/event_dungeon_battle.js";
 import { EventDungeonBattleSweep } from "./actions/event_dungeon_battle_sweep.js";
+import { EventMaterialItemCrafts } from "./actions/event_material_item_crafts.js";
 import { ExploreAdventureBoss } from "./actions/explore_adventure_boss.js";
 import { Grinding } from "./actions/grinding.js";
 import { HackAndSlash } from "./actions/hack_and_slash.js";
@@ -57,8 +61,11 @@ import { TransferAsset } from "./actions/transfer_asset.js";
 import { TransferAssets } from "./actions/transfer_assets.js";
 import { UndelegateValidator } from "./actions/undelegate_validator.js";
 import { UnloadFromMyGarages } from "./actions/unload_from_my_garages.js";
+import { UnlockCombinationSlot } from "./actions/unlock_combination_slot.js";
+import { UnlockEquipmentRecipe } from "./actions/unlock_equipment_recipe.js";
 import { UnlockFloor } from "./actions/unlock_floor.js";
 import { UnlockRuneSlot } from "./actions/unlock_rune_slot.js";
+import { UnlockWorld } from "./actions/unlock_world.js";
 import { Wanted } from "./actions/wanted.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
 
@@ -143,6 +150,14 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   claim_world_boss_reward: ClaimWorldBossReward.decode,
   claim_raid_reward: ClaimRaidReward.decode,
   event_dungeon_battle_sweep: EventDungeonBattleSweep.decode,
+  // unlock
+  custom_equipment_craft: CustomEquipmentCraft.decode,
+  event_consumable_item_crafts2: EventConsumableItemCrafts.decode,
+  event_material_item_crafts2: EventMaterialItemCrafts.decode,
+  unlock_equipment_recipe2: UnlockEquipmentRecipe.decode,
+  activate_collection: ActivateCollection.decode,
+  unlock_world2: UnlockWorld.decode,
+  unlock_combination_slot: UnlockCombinationSlot.decode,
 };
 
 /** type_ids `decodeAction` understands. */

@@ -265,3 +265,34 @@ export {
   EVENT_DUNGEON_SWEEP_MAX_PLAY_COUNT,
 } from "./actions/event_dungeon_battle_sweep.js";
 export { compareGuidBytes } from "./actions/arena_loadout.js";
+export {
+  CustomEquipmentCraft,
+  type CustomEquipmentCraftArgs,
+  type CustomCraftData,
+} from "./actions/custom_equipment_craft.js";
+export {
+  EventConsumableItemCrafts,
+  type EventConsumableItemCraftsArgs,
+} from "./actions/event_consumable_item_crafts.js";
+export {
+  EventMaterialItemCrafts,
+  type EventMaterialItemCraftsArgs,
+} from "./actions/event_material_item_crafts.js";
+export {
+  UnlockEquipmentRecipe,
+  type UnlockEquipmentRecipeArgs,
+} from "./actions/unlock_equipment_recipe.js";
+export {
+  ActivateCollection,
+  type ActivateCollectionArgs,
+  type CollectionData,
+  type CollectionMaterial,
+  type FungibleCollectionMaterial,
+  type NonFungibleCollectionMaterial,
+  MAX_COLLECTION_DATA_COUNT,
+} from "./actions/activate_collection.js";
+export { UnlockWorld, type UnlockWorldArgs } from "./actions/unlock_world.js";
+export {
+  UnlockCombinationSlot,
+  type UnlockCombinationSlotArgs,
+} from "./actions/unlock_combination_slot.js";
