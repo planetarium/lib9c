@@ -71,6 +71,29 @@ export {
   MintAssets,
   type MintAssetsArgs,
 } from "./actions/mint_assets.js";
+export {
+  RuneEnhancement,
+  type RuneEnhancementArgs,
+} from "./actions/rune_enhancement.js";
+export {
+  UnlockRuneSlot,
+  type UnlockRuneSlotArgs,
+} from "./actions/unlock_rune_slot.js";
+export { AuraSummon, type AuraSummonArgs } from "./actions/aura_summon.js";
+export { RuneSummon, type RuneSummonArgs } from "./actions/rune_summon.js";
+export {
+  CostumeSummon,
+  type CostumeSummonArgs,
+} from "./actions/costume_summon.js";
+export {
+  Synthesize,
+  type SynthesizeArgs,
+  SYNTHESIZE_ITEM_SUB_TYPES,
+} from "./actions/synthesize.js";
+export {
+  PetEnhancement,
+  type PetEnhancementArgs,
+} from "./actions/pet_enhancement.js";
 export { makeTx, type TxMetadataProvider } from "./tx/common.js";
 export {
   ActionDecodeError,
