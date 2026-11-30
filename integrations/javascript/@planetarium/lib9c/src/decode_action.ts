@@ -2,6 +2,8 @@ import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
 import { ApprovePledge } from "./actions/approve_pledge.js";
 import { BattleArena } from "./actions/battle_arena.js";
 import { BurnAsset } from "./actions/burn_asset.js";
+import { BuyProduct } from "./actions/buy_product.js";
+import { CancelProductRegistration } from "./actions/cancel_product_registration.js";
 import type { PolymorphicAction } from "./actions/common.js";
 import { DelegateValidator } from "./actions/delegate_validator.js";
 import { DeliverToOtherGarages } from "./actions/deliver_to_others_garages.js";
@@ -17,6 +19,8 @@ import { MakeGuild } from "./actions/make_guild.js";
 import { MoveGuild } from "./actions/move_guild.js";
 import { QuitGuild } from "./actions/quit_guild.js";
 import { Raid } from "./actions/raid.js";
+import { ReRegisterProduct } from "./actions/re_register_product.js";
+import { RegisterProduct } from "./actions/register_product.js";
 import { RequestPledge } from "./actions/request_pledge.js";
 import { Stake } from "./actions/stake.js";
 import { UndelegateValidator } from "./actions/undelegate_validator.js";
@@ -59,6 +63,11 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   join_arena4: JoinArena.decode,
   raid7: Raid.decode,
   event_dungeon_battle6: EventDungeonBattle.decode,
+  // market
+  register_product3: RegisterProduct.decode,
+  buy_product3: BuyProduct.decode,
+  cancel_product_registration2: CancelProductRegistration.decode,
+  re_register_product2: ReRegisterProduct.decode,
 };
 
 /** type_ids `decodeAction` understands. */

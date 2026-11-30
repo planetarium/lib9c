@@ -128,3 +128,42 @@ export {
   type EventDungeonBattleArgs,
 } from "./actions/event_dungeon_battle.js";
 export { compareGuid, decodeGuidList, sortGuids } from "./models/guid_list.js";
+export {
+  RegisterProduct,
+  type RegisterProductArgs,
+  REGISTER_PRODUCT_CAPACITY,
+} from "./actions/register_product.js";
+export {
+  BuyProduct,
+  type BuyProductArgs,
+  BUY_PRODUCT_CAPACITY,
+} from "./actions/buy_product.js";
+export {
+  CancelProductRegistration,
+  type CancelProductRegistrationArgs,
+  CANCEL_PRODUCT_REGISTRATION_CAPACITY,
+} from "./actions/cancel_product_registration.js";
+export {
+  ReRegisterProduct,
+  type ReRegisterProductArgs,
+  type ReRegisterInfo,
+  RE_REGISTER_PRODUCT_CAPACITY,
+} from "./actions/re_register_product.js";
+export {
+  PRODUCT_TYPES,
+  type ProductType,
+  type ItemProductType,
+  RegisterInfo,
+  type RegisterInfoArgs,
+  AssetInfo,
+  type AssetInfoArgs,
+  type IRegisterInfo,
+  decodeRegisterInfo,
+  ItemProductInfo,
+  type ItemProductInfoArgs,
+  FavProductInfo,
+  type FavProductInfoArgs,
+  type IProductInfo,
+  decodeProductInfo,
+} from "./models/market.js";
+export { ITEM_SUB_TYPES, type ItemSubType } from "./models/item_sub_type.js";
