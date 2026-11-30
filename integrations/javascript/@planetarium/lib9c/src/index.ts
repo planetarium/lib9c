@@ -82,3 +82,20 @@ export {
   decodableTypeIds,
   decodeAction,
 } from "./decode_action.js";
+export { Wanted, type WantedArgs } from "./actions/wanted.js";
+export {
+  UnlockFloor,
+  type UnlockFloorArgs,
+} from "./actions/unlock_floor.js";
+export {
+  ExploreAdventureBoss,
+  type ExploreAdventureBossArgs,
+} from "./actions/explore_adventure_boss.js";
+export {
+  SweepAdventureBoss,
+  type SweepAdventureBossArgs,
+} from "./actions/sweep_adventure_boss.js";
+export {
+  ClaimAdventureBossReward,
+  type ClaimAdventureBossRewardArgs,
+} from "./actions/claim_adventure_boss_reward.js";
