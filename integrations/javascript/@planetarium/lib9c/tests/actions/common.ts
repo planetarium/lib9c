@@ -1,5 +1,4 @@
-import { Buffer } from "buffer";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
@@ -20,7 +19,12 @@ export function runTests(
           : (cases[i] as PolymorphicAction);
       const bytes = action.serialize();
 
-      const command = "dotnet";
+      // Passed as a file, not stdin: `action analyze -` decodes stdin with a
+      // single read, which a large action (over ~8 KiB) can outrun.
+      const tempdir = await mkdtemp(join(tmpdir(), "lib9c.js-testdump-"));
+      const dumpPath = join(tempdir, "action");
+      await writeFile(dumpPath, bytes);
+
       const args = [
         "run",
         "--no-build",
@@ -39,23 +43,18 @@ export function runTests(
         "--",
         "action",
         "analyze",
-        "-",
+        dumpPath,
       ];
       try {
-        const { exitCode } = await execa(command, args, {
-          input: Buffer.from(bytes),
-        });
-
+        const { exitCode } = await execa("dotnet", args);
         expect(exitCode).eq(0);
+        // Kept only on failure, so the case can be re-run by hand.
+        await rm(tempdir, { recursive: true, force: true });
       } catch (error: unknown) {
         const e = error as {
           message: string;
         };
-        if (/Failed to initiate an action with the stdin/g.test(e.message)) {
-          const dumpPrefix = join(tmpdir(), "lib9c.js-testdump-");
-          const tempdir = await mkdtemp(dumpPrefix);
-          const dumpPath = join(tempdir, "data");
-          await writeFile(dumpPath, bytes);
+        if (/Failed to initiate an action with the file/g.test(e.message)) {
           expect.fail(
             `The test case is failed to instantiate your commit.
 You can debug by running the Lib9c.Tools project with following arguments:

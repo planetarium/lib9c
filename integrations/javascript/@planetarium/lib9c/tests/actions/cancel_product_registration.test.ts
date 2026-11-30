@@ -11,7 +11,6 @@ import { runTests } from "./common.js";
 import { avatarAddress } from "./fixtures.js";
 import {
   type Check,
-  csharpReadsFile,
   currencyWithUnknownKey,
   favHex,
   favProduct,
@@ -65,8 +64,7 @@ const info = (i: number, j: number, f: (v: Value) => Value) =>
 
 describe("CancelProductRegistration", () => {
   describe("C# reads it", () => {
-    runTests("valid case", cases.slice(0, -1));
-    run(csharpReadsFile("largest case", cases.slice(-1)));
+    runTests("valid case", cases);
   });
 
   describe("round trip", () =>

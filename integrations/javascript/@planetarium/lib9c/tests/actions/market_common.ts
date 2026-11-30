@@ -1,7 +1,4 @@
 import { Buffer } from "buffer";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   BencodexDictionary,
   type Dictionary,
@@ -10,7 +7,6 @@ import {
 } from "@planetarium/bencodex";
 import type { Currency, FungibleAssetValue } from "@planetarium/tx";
 import { encodeCurrency, encodeFungibleAssetValue } from "@planetarium/tx";
-import { execa } from "execa";
 import { expect } from "vitest";
 import {
   ActionDecodeError,
@@ -178,46 +174,5 @@ export function rejects(cases: [string, () => Value][]): Check[] {
   return cases.map(([name, make]) => [
     `refuses: ${name}`,
     () => expect(() => decodeAction(make())).toThrow(ActionDecodeError),
-  ]);
-}
-
-/**
- * Like `runTests` (C# `action analyze` must read it), but through a file
- * instead of stdin: the tool decodes stdin with a single read, which a large
- * action (tens of KB) can outrun under load ("The byte stream terminates").
- */
-export function csharpReadsFile(
-  name: string,
-  cases: (() => PolymorphicAction)[],
-): Check[] {
-  return cases.map((make, i) => [
-    `${name} ${i}`,
-    async () => {
-      const dir = await mkdtemp(join(tmpdir(), "lib9c.js-market-"));
-      const path = join(dir, "action");
-      await writeFile(path, make().serialize());
-      const project = join(
-        __dirname,
-        "..",
-        "..",
-        "..",
-        "..",
-        "..",
-        "..",
-        ".Lib9c.Tools",
-        "Lib9c.Tools.csproj",
-      );
-      const { exitCode } = await execa("dotnet", [
-        "run",
-        "--no-build",
-        "--project",
-        project,
-        "--",
-        "action",
-        "analyze",
-        path,
-      ]);
-      expect(exitCode).eq(0);
-    },
   ]);
 }

@@ -84,14 +84,13 @@ describe("TransferAssets", () => {
       memo: "a".repeat(80),
     }),
   ];
-  // 100 recipients serialize to more than 8 KiB, which `action analyze -`
-  // cannot read from stdin in one piece; it is only round-tripped here.
+  // 100 recipients (the most lib9c allows) serialize to more than 8 KiB.
   const maxCase = new TransferAssets({
     sender: agentAddress,
     recipients: manyRecipients(100),
     memo: "a".repeat(80),
   });
-  runTests("decode cases", cases);
+  runTests("decode cases", [...cases, maxCase]);
 
   describe("decode", () => {
     test.each([...cases, maxCase].map((c, i) => [i, c]))(

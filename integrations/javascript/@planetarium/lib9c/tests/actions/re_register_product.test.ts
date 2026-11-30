@@ -16,7 +16,6 @@ import { avatarAddress, patronAddress } from "./fixtures.js";
 import {
   type Check,
   assetRegister,
-  csharpReadsFile,
   favHex,
   favProduct,
   guid,
@@ -88,8 +87,7 @@ const pairAt = (i: number, f: (v: Value) => Value) =>
 
 describe("ReRegisterProduct", () => {
   describe("C# reads it", () => {
-    runTests("valid case", cases.slice(0, -1));
-    run(csharpReadsFile("largest case", cases.slice(-1)));
+    runTests("valid case", cases);
   });
 
   describe("round trip", () =>
