@@ -53,7 +53,11 @@ export {
 } from "./models/currencies.js";
 export { HashDigest, type AlgorithmNames } from "./models/hashdigest.js";
 export { ODIN_GENESIS_HASH, HEIMDALL_GENESIS_HASH } from "./models/networks.js";
-export { RuneSlotInfo } from "./models/rune_slot_info.js";
+export {
+  RuneSlotInfo,
+  decodeRuneSlotInfos,
+  sortRuneSlotInfos,
+} from "./models/rune_slot_info.js";
 
 export {
   CreateAvatar,
@@ -82,3 +86,17 @@ export {
   decodableTypeIds,
   decodeAction,
 } from "./decode_action.js";
+export {
+  HackAndSlashSweep,
+  type HackAndSlashSweepArgs,
+} from "./actions/hack_and_slash_sweep.js";
+export {
+  BattleArena,
+  type BattleArenaArgs,
+} from "./actions/battle_arena.js";
+export { Raid, type RaidArgs } from "./actions/raid.js";
+export {
+  EventDungeonBattle,
+  type EventDungeonBattleArgs,
+} from "./actions/event_dungeon_battle.js";
+export { compareGuid, decodeGuidList, sortGuids } from "./models/guid_list.js";

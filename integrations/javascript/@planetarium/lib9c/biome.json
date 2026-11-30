@@ -15,7 +15,7 @@
   },
   "overrides": [
     {
-      "include": ["tests/actions/common.ts"],
+      "include": ["tests/actions/common.ts", "tests/actions/strict_decode.ts"],
       "linter": {
         "enabled": true,
         "rules": {
