@@ -4,14 +4,22 @@ import { BattleArena } from "./actions/battle_arena.js";
 import { BurnAsset } from "./actions/burn_asset.js";
 import { BuyProduct } from "./actions/buy_product.js";
 import { CancelProductRegistration } from "./actions/cancel_product_registration.js";
+import { ChargeActionPoint } from "./actions/charge_action_point.js";
+import { ClaimStakeReward } from "./actions/claim_stake_reward.js";
+import { CombinationConsumable } from "./actions/combination_consumable.js";
+import { CombinationEquipment } from "./actions/combination_equipment.js";
 import type { PolymorphicAction } from "./actions/common.js";
+import { CreateAvatar } from "./actions/create_avatar.js";
+import { DailyReward } from "./actions/daily_reward.js";
 import { DelegateValidator } from "./actions/delegate_validator.js";
 import { DeliverToOtherGarages } from "./actions/deliver_to_others_garages.js";
 import { EndPledge } from "./actions/end_pledge.js";
 import { EventDungeonBattle } from "./actions/event_dungeon_battle.js";
+import { Grinding } from "./actions/grinding.js";
 import { HackAndSlash } from "./actions/hack_and_slash.js";
 import { HackAndSlashSweep } from "./actions/hack_and_slash_sweep.js";
 import { IssueToken } from "./actions/issue_token.js";
+import { ItemEnhancement } from "./actions/item_enhancement.js";
 import { JoinArena } from "./actions/join_arena.js";
 import { JoinGuild } from "./actions/join_guild.js";
 import { LoadIntoMyGarages } from "./actions/load_into_my_garages.js";
@@ -19,10 +27,13 @@ import { MakeGuild } from "./actions/make_guild.js";
 import { MoveGuild } from "./actions/move_guild.js";
 import { QuitGuild } from "./actions/quit_guild.js";
 import { Raid } from "./actions/raid.js";
+import { RapidCombination } from "./actions/rapid_combination.js";
 import { ReRegisterProduct } from "./actions/re_register_product.js";
 import { RegisterProduct } from "./actions/register_product.js";
 import { RequestPledge } from "./actions/request_pledge.js";
 import { Stake } from "./actions/stake.js";
+import { TransferAsset } from "./actions/transfer_asset.js";
+import { TransferAssets } from "./actions/transfer_assets.js";
 import { UndelegateValidator } from "./actions/undelegate_validator.js";
 import { UnloadFromMyGarages } from "./actions/unload_from_my_garages.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
@@ -68,6 +79,18 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   buy_product3: BuyProduct.decode,
   cancel_product_registration2: CancelProductRegistration.decode,
   re_register_product2: ReRegisterProduct.decode,
+  // craft
+  daily_reward7: DailyReward.decode,
+  create_avatar11: CreateAvatar.decode,
+  claim_stake_reward9: ClaimStakeReward.decode,
+  charge_action_point3: ChargeActionPoint.decode,
+  item_enhancement14: ItemEnhancement.decode,
+  combination_equipment17: CombinationEquipment.decode,
+  combination_consumable9: CombinationConsumable.decode,
+  rapid_combination10: RapidCombination.decode,
+  grinding2: Grinding.decode,
+  transfer_asset5: TransferAsset.decode,
+  transfer_assets3: TransferAssets.decode,
 };
 
 /** type_ids `decodeAction` understands. */

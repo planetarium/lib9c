@@ -4,12 +4,18 @@ import {
   type Dictionary,
   type Key,
   type Value,
+  isDictionary,
 } from "@planetarium/bencodex";
 import {
   type FungibleAssetValue,
   encodeFungibleAssetValue,
 } from "@planetarium/tx";
+import { expectAddress, expectList, expectRecord } from "../decoding.js";
 import { PolymorphicAction } from "./common.js";
+import { decodeTransferAmount, decodeTransferMemo } from "./transfer_asset.js";
+
+/** `TransferAssets.RecipientsCapacity`. */
+export const TRANSFER_ASSETS_RECIPIENTS_CAPACITY = 100;
 
 /**
  * The arguments of the `TransferAssets` action.
@@ -28,7 +34,7 @@ export type TransferAssetsArgs = {
   /**
    * A memo to be attached to the @see TransferAssets action.
    */
-  memo?: string;
+  memo?: string | null;
 };
 
 /**
@@ -61,7 +67,7 @@ export class TransferAssets extends PolymorphicAction {
 
     this.sender = sender;
     this.recipients = recipients;
-    this.memo = memo || null;
+    this.memo = memo ?? null;
   }
 
   protected plain_value(): Dictionary {
@@ -81,5 +87,39 @@ export class TransferAssets extends PolymorphicAction {
     }
 
     return new BencodexDictionary(params);
+  }
+
+  /**
+   * Strictly decode the `values` of a `transfer_assets3` action
+   * (`TransferAssets.LoadPlainValue`): exactly `sender`, `recipients` (a list
+   * of `[address, amount]`) and an optional text `memo` of at most 80 UTF-16
+   * code units. There is no `id`.
+   *
+   * Stricter than lib9c: more than 100 recipients (refused by lib9c when
+   * executing), a recipient pair with extra elements (ignored by lib9c) and
+   * an amount of zero or less (refused by Libplanet when executing) are
+   * refused.
+   * @throws ActionDecodeError
+   */
+  static decode(values: Value): TransferAssets {
+    const what = "transfer_assets3";
+    const keys = ["sender", "recipients"];
+    if (isDictionary(values) && values.has("memo")) keys.push("memo");
+    const d = expectRecord(values, keys, what);
+    const recipients = expectList(d.get("recipients"), `${what}.recipients`, {
+      max: TRANSFER_ASSETS_RECIPIENTS_CAPACITY,
+    }).map((v, i): [Address, FungibleAssetValue] => {
+      const at = `${what}.recipients[${i}]`;
+      const pair = expectList(v, at, { length: 2 });
+      return [
+        expectAddress(pair[0], `${at}[0]`),
+        decodeTransferAmount(pair[1], `${at}[1]`),
+      ];
+    });
+    return new TransferAssets({
+      sender: expectAddress(d.get("sender"), `${what}.sender`),
+      recipients,
+      memo: d.has("memo") ? decodeTransferMemo(d.get("memo"), what) : null,
+    });
   }
 }

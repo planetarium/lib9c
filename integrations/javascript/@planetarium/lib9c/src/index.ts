@@ -167,3 +167,19 @@ export {
   decodeProductInfo,
 } from "./models/market.js";
 export { ITEM_SUB_TYPES, type ItemSubType } from "./models/item_sub_type.js";
+export {
+  ItemEnhancement,
+  type ItemEnhancementArgs,
+} from "./actions/item_enhancement.js";
+export {
+  CombinationEquipment,
+  type CombinationEquipmentArgs,
+} from "./actions/combination_equipment.js";
+export {
+  CombinationConsumable,
+  type CombinationConsumableArgs,
+} from "./actions/combination_consumable.js";
+export {
+  RapidCombination,
+  type RapidCombinationArgs,
+} from "./actions/rapid_combination.js";

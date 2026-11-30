@@ -1,5 +1,10 @@
 import type { Address } from "@planetarium/account";
-import { BencodexDictionary, type Dictionary } from "@planetarium/bencodex";
+import {
+  BencodexDictionary,
+  type Dictionary,
+  type Value,
+} from "@planetarium/bencodex";
+import { expectAddress, expectGameActionRecord } from "../decoding.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 export type DailyRewardArgs = {
@@ -29,5 +34,19 @@ export class DailyReward extends GameAction {
 
   protected plain_value_internal(): Dictionary {
     return new BencodexDictionary([["a", this.avatarAddress.toBytes()]]);
+  }
+
+  /**
+   * Strictly decode the `values` of a `daily_reward7` action
+   * (`DailyReward.LoadPlainValueInternal`): exactly `id` and `a`.
+   * @throws ActionDecodeError
+   */
+  static decode(values: Value): DailyReward {
+    const what = "daily_reward7";
+    const { values: d, id } = expectGameActionRecord(values, ["a"], what);
+    return new DailyReward({
+      id,
+      avatarAddress: expectAddress(d.get("a"), `${what}.a`),
+    });
   }
 }
