@@ -71,6 +71,22 @@ export {
   MintAssets,
   type MintAssetsArgs,
 } from "./actions/mint_assets.js";
+export {
+  ItemEnhancement,
+  type ItemEnhancementArgs,
+} from "./actions/item_enhancement.js";
+export {
+  CombinationEquipment,
+  type CombinationEquipmentArgs,
+} from "./actions/combination_equipment.js";
+export {
+  CombinationConsumable,
+  type CombinationConsumableArgs,
+} from "./actions/combination_consumable.js";
+export {
+  RapidCombination,
+  type RapidCombinationArgs,
+} from "./actions/rapid_combination.js";
 export { makeTx, type TxMetadataProvider } from "./tx/common.js";
 export {
   ActionDecodeError,

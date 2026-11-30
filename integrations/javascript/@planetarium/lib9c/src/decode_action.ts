@@ -1,5 +1,16 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
+import { ChargeActionPoint } from "./actions/charge_action_point.js";
+import { ClaimStakeReward } from "./actions/claim_stake_reward.js";
+import { CombinationConsumable } from "./actions/combination_consumable.js";
+import { CombinationEquipment } from "./actions/combination_equipment.js";
 import type { PolymorphicAction } from "./actions/common.js";
+import { CreateAvatar } from "./actions/create_avatar.js";
+import { DailyReward } from "./actions/daily_reward.js";
+import { Grinding } from "./actions/grinding.js";
+import { ItemEnhancement } from "./actions/item_enhancement.js";
+import { RapidCombination } from "./actions/rapid_combination.js";
+import { TransferAsset } from "./actions/transfer_asset.js";
+import { TransferAssets } from "./actions/transfer_assets.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
 
 /**
@@ -13,7 +24,19 @@ export type ActionValuesDecoder = (values: Value) => PolymorphicAction;
  * `decode(values)`. Only these exact type_ids are decodable; any other
  * version of an action is refused.
  */
-const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {};
+const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
+  daily_reward7: DailyReward.decode,
+  create_avatar11: CreateAvatar.decode,
+  claim_stake_reward9: ClaimStakeReward.decode,
+  charge_action_point3: ChargeActionPoint.decode,
+  item_enhancement14: ItemEnhancement.decode,
+  combination_equipment17: CombinationEquipment.decode,
+  combination_consumable9: CombinationConsumable.decode,
+  rapid_combination10: RapidCombination.decode,
+  grinding2: Grinding.decode,
+  transfer_asset5: TransferAsset.decode,
+  transfer_assets3: TransferAssets.decode,
+};
 
 /** type_ids `decodeAction` understands. */
 export const decodableTypeIds = (): readonly string[] => Object.keys(DECODERS);

@@ -4,6 +4,7 @@ import {
   type Dictionary,
   type Value,
 } from "@planetarium/bencodex";
+import { expectAddress, expectGameActionRecord } from "../decoding.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 /**
@@ -37,5 +38,27 @@ export class ChargeActionPoint extends GameAction {
     return new BencodexDictionary([
       ["avatarAddress", this.avatarAddress.toBytes()],
     ]);
+  }
+
+  /**
+   * Strictly decode the `values` of a `charge_action_point3` action
+   * (`ChargeActionPoint.LoadPlainValueInternal`): exactly `id` and
+   * `avatarAddress`.
+   * @throws ActionDecodeError
+   */
+  static decode(values: Value): ChargeActionPoint {
+    const what = "charge_action_point3";
+    const { values: d, id } = expectGameActionRecord(
+      values,
+      ["avatarAddress"],
+      what,
+    );
+    return new ChargeActionPoint({
+      id,
+      avatarAddress: expectAddress(
+        d.get("avatarAddress"),
+        `${what}.avatarAddress`,
+      ),
+    });
   }
 }
