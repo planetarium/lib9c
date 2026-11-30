@@ -1,5 +1,12 @@
 import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
+import { ActivateCollection } from "./actions/activate_collection.js";
 import type { PolymorphicAction } from "./actions/common.js";
+import { CustomEquipmentCraft } from "./actions/custom_equipment_craft.js";
+import { EventConsumableItemCrafts } from "./actions/event_consumable_item_crafts.js";
+import { EventMaterialItemCrafts } from "./actions/event_material_item_crafts.js";
+import { UnlockCombinationSlot } from "./actions/unlock_combination_slot.js";
+import { UnlockEquipmentRecipe } from "./actions/unlock_equipment_recipe.js";
+import { UnlockWorld } from "./actions/unlock_world.js";
 import { expectRecord, expectText, fail } from "./decoding.js";
 
 /**
@@ -13,7 +20,15 @@ export type ActionValuesDecoder = (values: Value) => PolymorphicAction;
  * `decode(values)`. Only these exact type_ids are decodable; any other
  * version of an action is refused.
  */
-const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {};
+const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
+  custom_equipment_craft: CustomEquipmentCraft.decode,
+  event_consumable_item_crafts2: EventConsumableItemCrafts.decode,
+  event_material_item_crafts2: EventMaterialItemCrafts.decode,
+  unlock_equipment_recipe2: UnlockEquipmentRecipe.decode,
+  activate_collection: ActivateCollection.decode,
+  unlock_world2: UnlockWorld.decode,
+  unlock_combination_slot: UnlockCombinationSlot.decode,
+};
 
 /** type_ids `decodeAction` understands. */
 export const decodableTypeIds = (): readonly string[] => Object.keys(DECODERS);
