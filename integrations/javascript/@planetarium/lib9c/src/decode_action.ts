@@ -7,7 +7,12 @@ import { BuyProduct } from "./actions/buy_product.js";
 import { CancelProductRegistration } from "./actions/cancel_product_registration.js";
 import { ChargeActionPoint } from "./actions/charge_action_point.js";
 import { ClaimAdventureBossReward } from "./actions/claim_adventure_boss_reward.js";
+import { ClaimGifts } from "./actions/claim_gifts.js";
+import { ClaimItems } from "./actions/claim_items.js";
+import { ClaimPatrolReward } from "./actions/claim_patrol_reward.js";
+import { ClaimReward } from "./actions/claim_reward.js";
 import { ClaimStakeReward } from "./actions/claim_stake_reward.js";
+import { ClaimUnbonded } from "./actions/claim_unbonded.js";
 import { CombinationConsumable } from "./actions/combination_consumable.js";
 import { CombinationEquipment } from "./actions/combination_equipment.js";
 import type { PolymorphicAction } from "./actions/common.js";
@@ -34,6 +39,7 @@ import { QuitGuild } from "./actions/quit_guild.js";
 import { Raid } from "./actions/raid.js";
 import { RapidCombination } from "./actions/rapid_combination.js";
 import { ReRegisterProduct } from "./actions/re_register_product.js";
+import { RedeemCode } from "./actions/redeem_code.js";
 import { RegisterProduct } from "./actions/register_product.js";
 import { RequestPledge } from "./actions/request_pledge.js";
 import { RuneEnhancement } from "./actions/rune_enhancement.js";
@@ -117,6 +123,13 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
   costume_summon: CostumeSummon.decode,
   synthesize: Synthesize.decode,
   pet_enhancement: PetEnhancement.decode,
+  // claims
+  claim_gifts: ClaimGifts.decode,
+  claim_patrol_reward: ClaimPatrolReward.decode,
+  claim_reward: ClaimReward.decode,
+  claim_unbonded: ClaimUnbonded.decode,
+  redeem_code3: RedeemCode.decode,
+  claim_items: ClaimItems.decode,
 };
 
 /** type_ids `decodeAction` understands. */

@@ -223,3 +223,17 @@ export {
   PetEnhancement,
   type PetEnhancementArgs,
 } from "./actions/pet_enhancement.js";
+export {
+  ClaimGifts,
+  type ClaimGiftsArgs,
+} from "./actions/claim_gifts.js";
+export {
+  ClaimPatrolReward,
+  type ClaimPatrolRewardArgs,
+} from "./actions/claim_patrol_reward.js";
+export { ClaimReward } from "./actions/claim_reward.js";
+export { ClaimUnbonded } from "./actions/claim_unbonded.js";
+export {
+  RedeemCode,
+  type RedeemCodeArgs,
+} from "./actions/redeem_code.js";
