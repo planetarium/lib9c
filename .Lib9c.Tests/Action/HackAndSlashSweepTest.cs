@@ -1569,6 +1569,10 @@ namespace Lib9c.Tests.Action
         {
             var lines = csv.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
             var source = lines.Where(l => l.Split(',')[0] == sourceId.ToString()).ToList();
+            // Replace rows that already exist under a target id (e.g. live StageSheet now ships
+            // stages 501-520) instead of adding duplicate keys.
+            var targets = targetIds.Select(t => t.ToString()).ToHashSet();
+            lines = lines.Where((l, i) => i == 0 || !targets.Contains(l.Split(',')[0])).ToList();
             foreach (var target in targetIds)
             {
                 lines.AddRange(source.Select(l => target + l.Substring(l.IndexOf(','))));
