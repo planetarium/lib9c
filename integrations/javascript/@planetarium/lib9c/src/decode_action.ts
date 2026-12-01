@@ -1,4 +1,9 @@
-import { type Value, areValuesEqual, decode } from "@planetarium/bencodex";
+import {
+  type Value,
+  areValuesEqual,
+  decode,
+  encode,
+} from "@planetarium/bencodex";
 import { ActivateCollection } from "./actions/activate_collection.js";
 import { ApprovePledge } from "./actions/approve_pledge.js";
 import { AuraSummon } from "./actions/aura_summon.js";
@@ -67,7 +72,13 @@ import { UnlockFloor } from "./actions/unlock_floor.js";
 import { UnlockRuneSlot } from "./actions/unlock_rune_slot.js";
 import { UnlockWorld } from "./actions/unlock_world.js";
 import { Wanted } from "./actions/wanted.js";
-import { expectRecord, expectText, fail } from "./decoding.js";
+import {
+  ActionDecodeError,
+  bytesEqual,
+  expectRecord,
+  expectText,
+  fail,
+} from "./decoding.js";
 
 /**
  * Builds an action instance from its `values`. Must throw `ActionDecodeError`
@@ -164,26 +175,70 @@ const DECODERS: Readonly<Record<string, ActionValuesDecoder>> = {
 export const decodableTypeIds = (): readonly string[] => Object.keys(DECODERS);
 
 /**
- * Decode a polymorphic action (`{type_id, values}`, as bytes or a Bencodex
- * value) into its action class. Strict: the decoded action must re-encode to
- * exactly the input, so an unknown key, an extra list element or a
- * non-canonical value is refused even where lib9c itself would ignore it.
+ * Decode a polymorphic action (`{type_id, values}`) into its action class.
+ *
+ * Strict: the decoded action must re-encode to exactly the input, so an
+ * unknown key, an extra list element or a non-canonical value is refused even
+ * where lib9c itself would ignore it.
+ *
+ * Pass the action **bytes** whenever you have them. They are then compared
+ * byte for byte with the re-encoded action, which also refuses encodings a
+ * Bencodex value cannot show: a UTF-8 BOM in a text (`\uFEFF` stripped on
+ * decode), integers or lengths with leading zeros (`i0200e`, `u005:hello`)
+ * and malformed UTF-8. A `Value` input is only compared as a value, so it
+ * cannot guarantee that the bytes it came from (and that are signed) were
+ * canonical: callers must pass the action bytes, or decode with a strict
+ * Bencodex decoder that rejects non-canonical input.
+ *
+ * Every refusal is an `ActionDecodeError`, including malformed Bencodex.
  * @throws ActionDecodeError
  */
 export function decodeAction(input: Uint8Array | Value): PolymorphicAction {
-  const value =
-    input instanceof Uint8Array
-      ? decode(input, { onInvalidKeyOrder: "error" })
-      : input;
+  return decodeActionWith(DECODERS, input);
+}
+
+/**
+ * `decodeAction` over a given decoder table. Exported for tests only (to
+ * check the re-encoding guard against a deliberately lax decoder); not part
+ * of the public API.
+ * @internal
+ */
+export function decodeActionWith(
+  decoders: Readonly<Record<string, ActionValuesDecoder>>,
+  input: Uint8Array | Value,
+): PolymorphicAction {
+  const bytes = input instanceof Uint8Array ? input : null;
+  let value: Value;
+  if (bytes) {
+    try {
+      value = decode(bytes, { onInvalidKeyOrder: "error" });
+    } catch (e) {
+      fail(`action: not valid Bencodex (${describe(e)})`, e);
+    }
+  } else {
+    value = input as Value;
+  }
   const record = expectRecord(value, ["type_id", "values"], "action");
   const typeId = expectText(record.get("type_id"), "action.type_id");
-  const decoder = Object.prototype.hasOwnProperty.call(DECODERS, typeId)
-    ? DECODERS[typeId]
+  const decoder = Object.prototype.hasOwnProperty.call(decoders, typeId)
+    ? decoders[typeId]
     : undefined;
   if (!decoder) fail(`unsupported type_id ${JSON.stringify(typeId)}`);
-  const action = decoder(record.get("values") as Value);
-  if (!areValuesEqual(action.bencode(), value)) {
-    fail(`${typeId}: values are not in the canonical form`);
+  let action: PolymorphicAction;
+  let reencoded: Value;
+  try {
+    action = decoder(record.get("values") as Value);
+    reencoded = action.bencode();
+  } catch (e) {
+    if (e instanceof ActionDecodeError) throw e;
+    fail(`${typeId}: ${describe(e)}`, e);
   }
+  const canonical = bytes
+    ? bytesEqual(encode(reencoded), bytes)
+    : areValuesEqual(reencoded, value);
+  if (!canonical) fail(`${typeId}: not in the canonical form`);
   return action;
 }
+
+const describe = (e: unknown): string =>
+  e instanceof Error ? e.message : String(e);

@@ -21,14 +21,17 @@ import { MINTERLESS_NCG, NCG } from "./models/currencies.js";
  * never be shown to a user as if it were understood.
  */
 export class ActionDecodeError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
     this.name = "ActionDecodeError";
   }
 }
 
-export function fail(message: string): never {
-  throw new ActionDecodeError(message);
+export function fail(message: string, cause?: unknown): never {
+  throw new ActionDecodeError(
+    message,
+    cause === undefined ? undefined : { cause },
+  );
 }
 
 const isBytes = (v: unknown): v is Uint8Array => v instanceof Uint8Array;
