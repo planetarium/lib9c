@@ -33,6 +33,20 @@ export function fail(message: string): never {
 
 const isBytes = (v: unknown): v is Uint8Array => v instanceof Uint8Array;
 
+/** Unsigned, lexicographic byte order (shorter first on a common prefix). */
+export function compareBytes(a: Uint8Array, b: Uint8Array): number {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  }
+  return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+}
+
+/** Whether two byte strings are equal, byte for byte. */
+export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  return compareBytes(a, b) === 0;
+}
+
 export function expectDictionary(
   v: Value | undefined,
   what: string,
@@ -231,10 +245,22 @@ export function decodeCurrency(
   const rawMinters = d.get("minters");
   let minters: Set<Uint8Array> | null = null;
   if (rawMinters !== null) {
-    const list = expectList(rawMinters, `${what}.minters`);
-    minters = new Set(
-      list.map((m, i) => expectBinary(m, `${what}.minters[${i}]`, 20)),
+    const list = expectList(rawMinters, `${what}.minters`).map((m, i) =>
+      expectBinary(m, `${what}.minters[${i}]`, 20),
     );
+    // Libplanet reads minters into a set (`ToImmutableHashSet()`), so
+    // `[A, A]` is the same currency as `[A]` on chain. A `Set<Uint8Array>`
+    // compares by reference and `encodeCurrency` only sorts, so a duplicate
+    // would survive the re-encoding check below and make `isSameCurrency`
+    // (and `isNcg`) disagree with the chain. Only the strictly ascending
+    // order Libplanet writes is accepted. An empty list stays allowed: it is
+    // a different currency from `null` (no minter) in Libplanet as well.
+    for (let i = 1; i < list.length; i++) {
+      const c = compareBytes(list[i - 1], list[i]);
+      if (c === 0) fail(`${what}.minters: duplicate minter`);
+      if (c > 0) fail(`${what}.minters: not in the canonical (sorted) order`);
+    }
+    minters = new Set(list);
   }
   const trackable = d.has("totalSupplyTrackable")
     ? expectBoolean(
@@ -303,9 +329,7 @@ export function expectGameActionRecord(
  * different minter is a different currency.
  */
 export function isSameCurrency(a: Currency, b: Currency): boolean {
-  const x = encode(encodeCurrency(a));
-  const y = encode(encodeCurrency(b));
-  return x.length === y.length && x.every((byte, i) => byte === y[i]);
+  return bytesEqual(encode(encodeCurrency(a)), encode(encodeCurrency(b)));
 }
 
 /**

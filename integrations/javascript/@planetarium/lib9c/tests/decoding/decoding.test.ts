@@ -14,6 +14,7 @@ import {
   decodeCurrency,
   decodeFungibleAssetValue,
   fav,
+  isSameCurrency,
 } from "../../src/index.js";
 
 describe("decodeCurrency", () => {
@@ -34,6 +35,39 @@ describe("decodeCurrency", () => {
       ["decimals", 2n],
     ]);
     expect(() => decodeCurrency(tampered)).toThrow(ActionDecodeError);
+  });
+
+  const odinMinter = [...(NCG.minters ?? [])][0];
+  const low = new Uint8Array(20).fill(0x01);
+  const high = new Uint8Array(20).fill(0xfe);
+  const withMinters = (minters: Uint8Array[] | null) =>
+    new BencodexDictionary([
+      ["ticker", "NCG"],
+      ["decimalPlaces", new Uint8Array([2])],
+      ["minters", minters],
+    ]);
+
+  // Libplanet reads minters into a set, so [A, A] is [A] (real NCG) on chain.
+  test("a duplicate minter is refused", () => {
+    expect(() => decodeCurrency(withMinters([odinMinter, odinMinter]))).toThrow(
+      /duplicate minter/,
+    );
+    expect(() => decodeCurrency(withMinters([low, low, high]))).toThrow(
+      ActionDecodeError,
+    );
+  });
+
+  test("minters out of the canonical order are refused", () => {
+    expect(() => decodeCurrency(withMinters([high, low]))).toThrow(/canonical/);
+    expect(decodeCurrency(withMinters([low, high])).minters?.size).toBe(2);
+  });
+
+  test("an empty minter list is a currency distinct from no minter", () => {
+    const empty = decodeCurrency(withMinters([]));
+    const none = decodeCurrency(withMinters(null));
+    expect(empty.minters?.size).toBe(0);
+    expect(none.minters).toBeNull();
+    expect(isSameCurrency(empty, none)).toBe(false);
   });
 });
 

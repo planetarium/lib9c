@@ -140,6 +140,17 @@ describe("TransferAsset", () => {
       ]);
       refuse(withKey(base, "amount", [currency, 100n]));
     });
+    test("refuses NCG with its minter listed twice", () => {
+      // Libplanet dedupes minters, so this is the real NCG on chain; shown as
+      // "not NCG" it would mislead whoever confirms it.
+      const minter = [...(NCG.minters ?? [])][0];
+      const currency = new BencodexDictionary([
+        ["ticker", "NCG"],
+        ["decimalPlaces", new Uint8Array([2])],
+        ["minters", [minter, minter]],
+      ]);
+      refuse(withKey(base, "amount", [currency, 100n]));
+    });
     test.each(["sender", "recipient"])(
       "refuses a %s of the wrong length",
       (k) => refuse(withKey(base, k, new Uint8Array(19))),
