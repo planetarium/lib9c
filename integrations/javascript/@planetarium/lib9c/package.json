@@ -1,6 +1,6 @@
 {
   "name": "@planetarium/lib9c",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "",
   "module": "dist/index.js",
   "exports": {
@@ -15,6 +15,7 @@
     }
   },
   "type": "module",
+  "sideEffects": false,
   "scripts": {
     "build": "tsup",
     "fmt": "biome check --apply src tests",
