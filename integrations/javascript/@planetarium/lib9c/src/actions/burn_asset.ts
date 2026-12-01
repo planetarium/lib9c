@@ -77,6 +77,8 @@ export class BurnAsset extends PolymorphicAction {
     const list = expectList(values, `${what}.values`, { length: 3 });
     const owner = expectAddress(list[0], `${what}.values[0]`);
     const amount = decodeFungibleAssetValue(list[1], `${what}.values[1]`);
+    // Zero is accepted on purpose: it is shown as it is, and Libplanet refuses
+    // to burn a non-positive amount when executing, so nothing moves.
     if (amount.rawValue < 0n) fail(`${what}.values[1]: negative amount`);
     const memo = expectText(list[2], `${what}.values[2]`);
     // .NET string length and JS string length both count UTF-16 code units.

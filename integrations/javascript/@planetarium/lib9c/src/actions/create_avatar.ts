@@ -4,10 +4,10 @@ import {
   type Value,
 } from "@planetarium/bencodex";
 import {
+  INT32_MIN,
   expectGameActionRecord,
-  expectInteger,
+  expectInt32Integer,
   expectText,
-  fail,
 } from "../decoding.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
@@ -19,9 +19,6 @@ export type CreateAvatarArgs = {
   tail: bigint;
   name: string;
 } & GameActionArgs;
-
-const INT32_MIN = -2147483648n;
-const INT32_MAX = 2147483647n;
 
 /**
  * The `CreateAvatar` action is used to create a new avatar that owned by agent.
@@ -75,18 +72,15 @@ export class CreateAvatar extends GameAction {
       ["index", "hair", "lens", "ear", "tail", "name"],
       what,
     );
-    const int32 = (key: string, min: bigint): bigint => {
-      const n = expectInteger(d.get(key), `${what}.${key}`);
-      if (n < min || n > INT32_MAX) fail(`${what}.${key}: out of range`);
-      return n;
-    };
+    const int32 = (key: string, min: number): bigint =>
+      BigInt(expectInt32Integer(d.get(key), `${what}.${key}`, { min }));
     return new CreateAvatar({
       id,
       index: int32("index", INT32_MIN),
-      hair: int32("hair", 0n),
-      lens: int32("lens", 0n),
-      ear: int32("ear", 0n),
-      tail: int32("tail", 0n),
+      hair: int32("hair", 0),
+      lens: int32("lens", 0),
+      ear: int32("ear", 0),
+      tail: int32("tail", 0),
       name: expectText(d.get("name"), `${what}.name`),
     });
   }

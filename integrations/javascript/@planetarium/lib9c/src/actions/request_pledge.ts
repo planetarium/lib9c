@@ -1,14 +1,17 @@
 import type { Address } from "@planetarium/account";
 import type { Value } from "@planetarium/bencodex";
-import { expectAddress, expectIntText, expectList } from "../decoding.js";
+import {
+  INT32_MAX,
+  expectAddress,
+  expectIntText,
+  expectList,
+} from "../decoding.js";
 import { PolymorphicAction } from "./common.js";
 
 /**
  * `RequestPledge.DefaultRefillMead` in lib9c.
  */
 export const DEFAULT_REFILL_MEAD = 4;
-
-const INT32_MAX = 2147483647;
 
 /**
  * The arguments of the `RequestPledge` action.

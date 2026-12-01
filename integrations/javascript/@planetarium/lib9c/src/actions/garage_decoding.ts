@@ -10,7 +10,7 @@ import {
   decodeFungibleAssetValue,
   expectAddress,
   expectBinary,
-  expectInteger,
+  expectInt32Integer,
   expectList,
   expectText,
   fail,
@@ -30,8 +30,6 @@ import { HashDigest } from "../models/hashdigest.js";
  * is not checked: for amounts it depends on `BigInteger.GetHashCode()`, which
  * .NET randomizes per process, and the order does not change the result.
  */
-
-const INT32_MAX = 2147483647n;
 
 const currencyKey = (c: Currency): string =>
   Buffer.from(encode(encodeCurrency(c))).toString("hex");
@@ -75,9 +73,8 @@ export function decodeFungibleIdAndCount(
 ): [HashDigest<"SHA256">, bigint] {
   const pair = expectList(v, what, { length: 2 });
   const fungibleId = decodeFungibleId(pair[0], `${what}[0]`);
-  const count = expectInteger(pair[1], `${what}[1]`);
-  if (count <= 0n || count > INT32_MAX) fail(`${what}[1]: count out of range`);
-  return [fungibleId, count];
+  const count = expectInt32Integer(pair[1], `${what}[1]`, { min: 1 });
+  return [fungibleId, BigInt(count)];
 }
 
 /** `[balanceAddress, amount]`. */

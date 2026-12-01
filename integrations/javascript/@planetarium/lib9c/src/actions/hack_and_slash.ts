@@ -8,9 +8,8 @@ import {
   expectAddress,
   expectDictionary,
   expectGameActionRecord,
+  expectInt32Integer,
   expectIntText,
-  expectInteger,
-  fail,
 } from "../decoding.js";
 import { decodeGuidList, sortGuids } from "../models/guid_list.js";
 import {
@@ -19,8 +18,6 @@ import {
   sortRuneSlotInfos,
 } from "../models/rune_slot_info.js";
 import { GameAction, type GameActionArgs } from "./common.js";
-
-const INT32_MAX = 2147483647n;
 
 /**
  * The optional `entryCostItemId` / `entryCostItemCount` pair of
@@ -36,11 +33,8 @@ export function decodeEntryCost(
   if (!d.has("entryCostItemId") && !d.has("entryCostItemCount")) {
     return { entryCostItemId: 0n, entryCostItemCount: 0n };
   }
-  const positiveInt32 = (key: string) => {
-    const n = expectInteger(d.get(key), `${what}.${key}`);
-    if (n < 1n || n > INT32_MAX) fail(`${what}.${key}: out of range`);
-    return n;
-  };
+  const positiveInt32 = (key: string) =>
+    BigInt(expectInt32Integer(d.get(key), `${what}.${key}`, { min: 1 }));
   return {
     entryCostItemId: positiveInt32("entryCostItemId"),
     entryCostItemCount: positiveInt32("entryCostItemCount"),

@@ -7,7 +7,7 @@ import {
 import {
   expectAddress,
   expectGameActionRecord,
-  expectInteger,
+  expectInt32Integer,
   expectList,
   fail,
 } from "../decoding.js";
@@ -22,9 +22,6 @@ export type RapidCombinationArgs = {
   /** The slots to finish at once, each once. lib9c writes them sorted. */
   slotIndexList: number[];
 } & GameActionArgs;
-
-const INT32_MIN = -2147483648n;
-const INT32_MAX = 2147483647n;
 
 /**
  * The `RapidCombination` action finishes crafting slots at once, spending
@@ -61,11 +58,10 @@ export class RapidCombination extends GameAction {
     const { values: d, id } = expectGameActionRecord(values, ["a", "s"], what);
     const seen = new Set<number>();
     const slotIndexList = expectList(d.get("s"), `${what}.s`).map((v, i) => {
-      const n = expectInteger(v, `${what}.s[${i}]`);
-      if (n < INT32_MIN || n > INT32_MAX) fail(`${what}.s[${i}]: out of range`);
-      if (seen.has(Number(n))) fail(`${what}.s[${i}]: duplicate slot`);
-      seen.add(Number(n));
-      return Number(n);
+      const n = expectInt32Integer(v, `${what}.s[${i}]`);
+      if (seen.has(n)) fail(`${what}.s[${i}]: duplicate slot`);
+      seen.add(n);
+      return n;
     });
     return new RapidCombination({
       id,

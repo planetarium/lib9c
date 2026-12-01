@@ -11,8 +11,8 @@ import {
   expectAddress,
   expectGameActionRecord,
   expectGuid,
+  expectInt32Integer,
   expectIntText,
-  expectInteger,
   expectList,
   fail,
 } from "../decoding.js";
@@ -39,8 +39,6 @@ export type ItemEnhancementArgs = {
    */
   hammers?: [number, number][];
 } & GameActionArgs;
-
-const INT32_MAX = 2147483647n;
 
 /**
  * The `ItemEnhancement` action enhances an equipment, consuming other
@@ -142,17 +140,11 @@ export class ItemEnhancement extends GameAction {
       }).map((v, i) => {
         const at = `${what}.hammers[${i}]`;
         const pair = expectList(v, at, { length: 2 });
-        const hammerId = expectInteger(pair[0], `${at}[0]`);
-        const count = expectInteger(pair[1], `${at}[1]`);
-        if (hammerId < -INT32_MAX - 1n || hammerId > INT32_MAX) {
-          fail(`${at}[0]: out of range`);
-        }
-        if (count < 1n || count > INT32_MAX) fail(`${at}[1]: out of range`);
-        if (hammerIds.has(Number(hammerId))) {
-          fail(`${at}[0]: duplicate hammer id`);
-        }
-        hammerIds.add(Number(hammerId));
-        return [Number(hammerId), Number(count)];
+        const hammerId = expectInt32Integer(pair[0], `${at}[0]`);
+        const count = expectInt32Integer(pair[1], `${at}[1]`, { min: 1 });
+        if (hammerIds.has(hammerId)) fail(`${at}[0]: duplicate hammer id`);
+        hammerIds.add(hammerId);
+        return [hammerId, count];
       });
     }
 

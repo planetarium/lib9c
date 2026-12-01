@@ -11,7 +11,6 @@ import {
   type Currency,
   type FungibleAssetValue,
   encodeCurrency,
-  encodeFungibleAssetValue,
 } from "@planetarium/tx";
 import { MINTERLESS_NCG, NCG } from "./models/currencies.js";
 
@@ -35,6 +34,10 @@ export function fail(message: string, cause?: unknown): never {
 }
 
 const isBytes = (v: unknown): v is Uint8Array => v instanceof Uint8Array;
+
+/** The range of a .NET `int` (`Int32.MinValue`, `Int32.MaxValue`). */
+export const INT32_MIN = -2147483648;
+export const INT32_MAX = 2147483647;
 
 /** Unsigned, lexicographic byte order (shorter first on a common prefix). */
 export function compareBytes(a: Uint8Array, b: Uint8Array): number {
@@ -198,9 +201,6 @@ export function expectGuid(v: Value | undefined, what: string): Uint8Array {
   return expectBinary(v, what, 16);
 }
 
-const INT32_MIN = -2147483648;
-const INT32_MAX = 2147483647;
-
 /**
  * lib9c serializes `int` as decimal **text** (`StateExtensions.Serialize(int)`).
  * Only the canonical form is accepted ("12", "-3", "0"; not " 12", "+12",
@@ -307,20 +307,21 @@ export function decodeCurrency(
   return currency;
 }
 
-/** A Libplanet `FungibleAssetValue`: `[currency, rawValue]`, exactly. */
+/**
+ * A Libplanet `FungibleAssetValue`: `[currency, rawValue]`, exactly. The
+ * currency is checked to be canonical by `decodeCurrency`, and an Integer has
+ * a single value form, so the pair re-encodes to the input as is. The sign is
+ * not checked here; each action decides which amounts it accepts.
+ */
 export function decodeFungibleAssetValue(
   v: Value | undefined,
   what = "amount",
 ): FungibleAssetValue {
   const list = expectList(v, what, { length: 2 });
-  const value: FungibleAssetValue = {
+  return {
     currency: decodeCurrency(list[0], `${what}.currency`),
     rawValue: expectInteger(list[1], `${what}.rawValue`),
   };
-  if (!areValuesEqual(encodeFungibleAssetValue(value), v as Value)) {
-    fail(`${what}: not a canonical amount`);
-  }
-  return value;
 }
 
 /**

@@ -1,4 +1,3 @@
-import { Buffer } from "buffer";
 import type { Address } from "@planetarium/account";
 import {
   BencodexDictionary,
@@ -9,10 +8,8 @@ import {
   expectAddress,
   expectBoolean,
   expectGameActionRecord,
-  expectGuid,
-  expectList,
-  fail,
 } from "../decoding.js";
+import { decodeGuidList } from "../models/guid_list.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 /**
@@ -59,13 +56,9 @@ export class Grinding extends GameAction {
       ["a", "e", "c"],
       what,
     );
-    const seen = new Set<string>();
-    const equipmentIds = expectList(d.get("e"), `${what}.e`).map((v, i) => {
-      const guid = expectGuid(v, `${what}.e[${i}]`);
-      const hex = Buffer.from(guid).toString("hex");
-      if (seen.has(hex)) fail(`${what}.e[${i}]: duplicate equipment id`);
-      seen.add(hex);
-      return guid;
+    // Kept in the given order: lib9c does not sort it.
+    const equipmentIds = decodeGuidList(d.get("e"), `${what}.e`, {
+      sorted: false,
     });
     return new Grinding({
       id,

@@ -65,6 +65,9 @@ export class Wanted extends GameAction {
     const { values: d, id } = expectGameActionRecord(v, ["s", "b", "a"], what);
     const bounty = decodeFungibleAssetValue(d.get("b"), `${what}.b`);
     if (!isNcg(bounty.currency)) fail(`${what}.b: bounty must be NCG`);
+    // Zero (or any amount below the minimum bounty) is accepted on purpose:
+    // it is shown as it is, and lib9c refuses a bounty under
+    // `AdventureBossMinBounty` when executing.
     if (bounty.rawValue < 0n) fail(`${what}.b: negative bounty`);
     return new Wanted({
       id,

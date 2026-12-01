@@ -5,18 +5,17 @@ import {
   encodeFungibleAssetValue,
 } from "@planetarium/tx";
 import {
+  INT32_MAX,
+  INT32_MIN,
   decodeFungibleAssetValue,
   expectAddress,
   expectBoolean,
-  expectInteger,
+  expectInt32Integer,
   expectList,
   expectRecord,
   fail,
 } from "../decoding.js";
 import { PolymorphicAction } from "./common.js";
-
-const INT32_MIN = -2147483648n;
-const INT32_MAX = 2147483647n;
 
 /**
  * An item (material) to wrap into a token: `(int id, int count, bool tradable)`.
@@ -76,11 +75,7 @@ export class IssueToken extends PolymorphicAction {
 
     for (const item of items) {
       for (const n of [item.id, item.count]) {
-        if (
-          !Number.isInteger(n) ||
-          BigInt(n) < INT32_MIN ||
-          BigInt(n) > INT32_MAX
-        ) {
+        if (!Number.isInteger(n) || n < INT32_MIN || n > INT32_MAX) {
           throw new RangeError("item id and count must be 32-bit integers.");
         }
       }
@@ -104,6 +99,8 @@ export class IssueToken extends PolymorphicAction {
     const fungibleAssetValues = expectList(d.get("f"), `${what}.f`).map(
       (v, i) => {
         const value = decodeFungibleAssetValue(v, `${what}.f[${i}]`);
+        // As lib9c (`Sign < 0`). Zero is accepted on purpose: Libplanet then
+        // refuses to burn it when executing, so nothing moves.
         if (value.rawValue < 0n) fail(`${what}.f[${i}]: negative amount`);
         return value;
       },
@@ -111,13 +108,9 @@ export class IssueToken extends PolymorphicAction {
     const items = expectList(d.get("i"), `${what}.i`).map((v, i) => {
       const w = `${what}.i[${i}]`;
       const t = expectList(v, w, { length: 3 });
-      const id = expectInteger(t[0], `${w}[0]`);
-      if (id < INT32_MIN || id > INT32_MAX) fail(`${w}[0]: out of range`);
-      const count = expectInteger(t[1], `${w}[1]`);
-      if (count < 0n || count > INT32_MAX) fail(`${w}[1]: out of range`);
       return {
-        id: Number(id),
-        count: Number(count),
+        id: expectInt32Integer(t[0], `${w}[0]`),
+        count: expectInt32Integer(t[1], `${w}[1]`, { min: 0 }),
         tradable: expectBoolean(t[2], `${w}[2]`),
       };
     });
