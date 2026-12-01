@@ -26,7 +26,7 @@ export type ArenaProvider = (typeof ARENA_PROVIDERS)[number];
 export type BattleArgs = {
   myAvatarAddress: Address;
   enemyAvatarAddress: Address;
-  /** The battle token issued by the arena service. lib9c does not check it. */
+  /** Opaque memo, passed through as is. */
   memo: string;
   arenaProvider: ArenaProvider;
   /** Use one AP potion when the avatar has less than 5 AP. */
