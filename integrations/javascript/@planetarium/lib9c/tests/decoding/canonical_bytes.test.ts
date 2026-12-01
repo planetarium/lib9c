@@ -12,6 +12,7 @@ import {
   NCG,
   TransferAsset,
   decodeAction,
+  decodeCurrency,
   fav,
 } from "../../src/index.js";
 import { agentAddress, patronAddress } from "../actions/fixtures.js";
@@ -125,5 +126,26 @@ describe("the re-encoding guard", () => {
       },
     };
     expect(() => decodeActionWith(broken, bytes)).toThrow(ActionDecodeError);
+  });
+});
+
+describe("decodeCurrency", () => {
+  test("a maximum supply without totalSupplyTrackable is an ActionDecodeError", () => {
+    const currency = new BencodexDictionary([
+      ["ticker", "X"],
+      ["decimalPlaces", new Uint8Array([2])],
+      ["minters", null],
+      ["maximumSupplyMajor", 1n],
+      ["maximumSupplyMinor", 0n],
+    ]);
+    expect(() => decodeCurrency(currency)).toThrow(ActionDecodeError);
+    const tracked = new BencodexDictionary([
+      ...currency.entries(),
+      ["totalSupplyTrackable", true],
+    ]);
+    expect(decodeCurrency(tracked).maximumSupply).toEqual({
+      major: 1n,
+      minor: 0n,
+    });
   });
 });

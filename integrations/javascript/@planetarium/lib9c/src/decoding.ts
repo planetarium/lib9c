@@ -283,6 +283,11 @@ export function decodeCurrency(
         ),
       }
     : null;
+  // Libplanet refuses a maximum supply on an untracked currency, and
+  // `encodeCurrency` would throw a TypeError for it.
+  if (maximumSupply !== null && !trackable) {
+    fail(`${what}: a maximum supply requires totalSupplyTrackable`);
+  }
   const currency: Currency = {
     ticker,
     decimalPlaces: dp[0],
@@ -290,7 +295,13 @@ export function decodeCurrency(
     totalSupplyTrackable: trackable,
     maximumSupply,
   };
-  if (!areValuesEqual(encodeCurrency(currency), v as Value)) {
+  let encoded: Value;
+  try {
+    encoded = encodeCurrency(currency);
+  } catch (e) {
+    fail(`${what}: ${e instanceof Error ? e.message : String(e)}`, e);
+  }
+  if (!areValuesEqual(encoded, v as Value)) {
     fail(`${what}: not a canonical currency`);
   }
   return currency;
