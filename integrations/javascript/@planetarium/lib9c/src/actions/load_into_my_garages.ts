@@ -9,8 +9,22 @@ import {
   type FungibleAssetValue,
   encodeFungibleAssetValue,
 } from "@planetarium/tx";
+import {
+  expectAddress,
+  expectGameActionRecord,
+  expectList,
+} from "../decoding.js";
 import type { HashDigest } from "../models/hashdigest.js";
 import { GameAction, type GameActionArgs } from "./common.js";
+import {
+  decodeAddressAndFungibleAssetValue,
+  decodeFungibleIdAndCount,
+  decodeGarageMemo,
+  decodeNullableGarageList,
+  nonEmptyOrNull,
+  rejectDuplicateBalances,
+  rejectDuplicateFungibleIds,
+} from "./garage_decoding.js";
 
 /**
  * The arguments of the `LoadIntoMyGarages` action.
@@ -76,9 +90,44 @@ export class LoadIntoMyGarages extends GameAction {
     super({ id });
 
     this.avatarAddress = avatarAddress || null;
-    this.fungibleAssetValues = fungibleAssetValues || null;
-    this.fungibleIdAndCounts = fungibleIdAndCounts || null;
+    this.fungibleAssetValues = nonEmptyOrNull(fungibleAssetValues);
+    this.fungibleIdAndCounts = nonEmptyOrNull(fungibleIdAndCounts);
     this.memo = memo || null;
+  }
+
+  /**
+   * Decode the `values` of a `load_into_my_garages` action
+   * (`LoadIntoMyGarages.LoadPlainValueInternal`):
+   * `{id, l: [null | [[balanceAddr, fav], ...], null | avatar, null | [[fungibleId, count], ...], null | memo]}`.
+   * Strict: an empty list, a zero or negative amount or count, a repeated
+   * (address, currency) pair or fungible id and an empty memo are refused
+   * because lib9c would rewrite them (see `garage_decoding.ts`).
+   * @throws ActionDecodeError
+   */
+  static decode(values: Value): LoadIntoMyGarages {
+    const what = "load_into_my_garages";
+    const { values: d, id } = expectGameActionRecord(values, ["l"], what);
+    const l = expectList(d.get("l"), `${what}.l`, { length: 4 });
+    const fungibleAssetValues = decodeNullableGarageList(
+      l[0],
+      `${what}.l[0]`,
+      decodeAddressAndFungibleAssetValue,
+    );
+    rejectDuplicateBalances(fungibleAssetValues, `${what}.l[0]`);
+    const fungibleIdAndCounts = decodeNullableGarageList(
+      l[2],
+      `${what}.l[2]`,
+      decodeFungibleIdAndCount,
+    );
+    rejectDuplicateFungibleIds(fungibleIdAndCounts, `${what}.l[2]`);
+    return new LoadIntoMyGarages({
+      id,
+      fungibleAssetValues: fungibleAssetValues ?? undefined,
+      avatarAddress:
+        l[1] === null ? undefined : expectAddress(l[1], `${what}.l[1]`),
+      fungibleIdAndCounts: fungibleIdAndCounts ?? undefined,
+      memo: decodeGarageMemo(l[3], `${what}.l[3]`) ?? undefined,
+    });
   }
 
   protected plain_value_internal(): Dictionary {

@@ -88,4 +88,28 @@ const action = new ClaimStakeReward({
 });
 ```
 
+## 액션 해석
+
+`decodeAction` 은 직렬화된 액션(`{type_id, values}`)을 다시 액션 클래스로 바꿉니다. 사용자가 서명하려는 트랜잭션이 무엇을 하는지 보여 줄 때 씁니다. 일부러 엄격하게 동작합니다: 완전히 이해하지 못한 입력은 `ActionDecodeError` 로 거부하며, 이해한 것처럼 보여 주지 않습니다.
+
+- `decodableTypeIds()` 가 돌려주는 `type_id` 만 해석합니다. 다른 액션이나 다른 버전은 거부합니다.
+- 해석한 액션을 다시 인코딩한 결과가 입력과 정확히 같아야 합니다. 모르는 키, 남는 목록 원소, lib9c 가 다시 쓰게 될 값(정렬되지 않은 id, 중복, 정규형이 아닌 숫자)은 lib9c 가 받아들이는 경우에도 거부합니다.
+- 액션 **바이트**가 있으면 바이트를 넘기세요. 바이트 단위로 비교하므로 Bencodex 값으로는 드러나지 않는 인코딩(텍스트 속 UTF-8 BOM, 앞자리 0, 잘못된 UTF-8)도 거부합니다. Bencodex 값을 넘기면 값으로만 비교합니다.
+
+```typescript
+import { ActionDecodeError, TransferAsset, decodeAction, isNcg } from "@planetarium/lib9c";
+
+try {
+  const action = decodeAction(actionBytes);
+  if (action instanceof TransferAsset && isNcg(action.amount.currency)) {
+    // 보내는 주소, 받는 주소, NCG 금액을 보여 줍니다.
+  }
+} catch (e) {
+  if (!(e instanceof ActionDecodeError)) throw e;
+  // 거부됨: 이해한 것처럼 보여 주지 않습니다.
+}
+```
+
+통화 비교에는 `isNcg` / `isSameCurrency` 를 쓰세요. 티커가 같아도 minter 나 소수 자릿수가 다르면 다른 통화입니다.
+
 [NCIP-17]: https://github.com/planetarium/NCIPs/blob/main/NCIP/ncip-17.md

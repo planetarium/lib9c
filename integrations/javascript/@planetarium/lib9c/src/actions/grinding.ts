@@ -1,5 +1,15 @@
 import type { Address } from "@planetarium/account";
-import { BencodexDictionary, type Dictionary } from "@planetarium/bencodex";
+import {
+  BencodexDictionary,
+  type Dictionary,
+  type Value,
+} from "@planetarium/bencodex";
+import {
+  expectAddress,
+  expectBoolean,
+  expectGameActionRecord,
+} from "../decoding.js";
+import { decodeGuidList } from "../models/guid_list.js";
 import { GameAction, type GameActionArgs } from "./common.js";
 
 /**
@@ -31,5 +41,30 @@ export class Grinding extends GameAction {
       ["e", this.equipmentIds.map((id) => id)],
       ["c", this.chargeAp],
     ]);
+  }
+
+  /**
+   * Strictly decode the `values` of a `grinding2` action
+   * (`Grinding.LoadPlainValueInternal`): exactly `id`, `a`, `e`, `c`.
+   * A repeated equipment id is refused (lib9c refuses it when executing).
+   * @throws ActionDecodeError
+   */
+  static decode(values: Value): Grinding {
+    const what = "grinding2";
+    const { values: d, id } = expectGameActionRecord(
+      values,
+      ["a", "e", "c"],
+      what,
+    );
+    // Kept in the given order: lib9c does not sort it.
+    const equipmentIds = decodeGuidList(d.get("e"), `${what}.e`, {
+      sorted: false,
+    });
+    return new Grinding({
+      id,
+      avatarAddress: expectAddress(d.get("a"), `${what}.a`),
+      equipmentIds,
+      chargeAp: expectBoolean(d.get("c"), `${what}.c`),
+    });
   }
 }
