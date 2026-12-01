@@ -88,4 +88,28 @@ const action = new ClaimStakeReward({
 });
 ```
 
+## Decoding actions
+
+`decodeAction` turns a serialized action (`{type_id, values}`) back into its action class, for example to show a user what a transaction they are about to sign will do. It is strict on purpose: anything it does not fully understand is refused with an `ActionDecodeError`, never shown as if it were understood.
+
+- Only the `type_id`s listed by `decodableTypeIds()` are decoded. Any other action, or another version of one, is refused.
+- The decoded action must re-encode to exactly the input. Unknown keys, extra list elements and values lib9c would rewrite (unsorted ids, duplicates, non-canonical numbers) are refused, even where lib9c itself would accept them.
+- Pass the action **bytes** when you have them. They are compared byte for byte, which also refuses encodings a Bencodex value cannot show (a UTF-8 BOM in a text, leading zeros, malformed UTF-8). A Bencodex value input is only compared as a value.
+
+```typescript
+import { ActionDecodeError, TransferAsset, decodeAction, isNcg } from "@planetarium/lib9c";
+
+try {
+  const action = decodeAction(actionBytes);
+  if (action instanceof TransferAsset && isNcg(action.amount.currency)) {
+    // Show the sender, recipient and NCG amount.
+  }
+} catch (e) {
+  if (!(e instanceof ActionDecodeError)) throw e;
+  // Refused: do not show it as understood.
+}
+```
+
+Use `isNcg` / `isSameCurrency` to compare currencies: a currency with the same ticker but another minter or other decimal places is a different currency.
+
 [NCIP-17]: https://github.com/planetarium/NCIPs/blob/main/NCIP/ncip-17.md
