@@ -13,10 +13,12 @@ export { DailyReward, type DailyRewardArgs } from "./actions/daily_reward.js";
 export {
   TransferAsset,
   type TransferAssetArgs,
+  TRANSFER_MEMO_MAX_LENGTH,
 } from "./actions/transfer_asset.js";
 export {
   TransferAssets,
   type TransferAssetsArgs,
+  TRANSFER_ASSETS_RECIPIENTS_CAPACITY,
 } from "./actions/transfer_assets.js";
 export {
   HackAndSlash,
