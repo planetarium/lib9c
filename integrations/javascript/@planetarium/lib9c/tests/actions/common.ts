@@ -7,12 +7,18 @@ import type { PolymorphicAction } from "../../src/index.js";
 
 type ActionFn = () => PolymorphicAction;
 
+/**
+ * Each case runs `dotnet run ... action analyze`, which takes several seconds,
+ * more on a loaded machine. Only these C# cross-checks get the long timeout.
+ */
+const CSHARP_CHECK_TIMEOUT_MS = 300_000;
+
 export function runTests(
   name: string,
   cases: (PolymorphicAction | ActionFn)[],
 ) {
   for (let i = 0; i < cases.length; i++) {
-    test(`${name} ${i}`, async () => {
+    test(`${name} ${i}`, { timeout: CSHARP_CHECK_TIMEOUT_MS }, async () => {
       const action =
         typeof cases[i] === "function"
           ? (cases[i] as ActionFn)()
