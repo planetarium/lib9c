@@ -23,6 +23,9 @@ namespace Nekoyume.Action
 
         Address IClaimWordBossKillRewardV1.AvatarAddress => AvatarAddress;
 
+        /// <inheritdoc />
+        /// <exception cref="InvalidAddressException">Thrown if the avatar address does not
+        /// belong to the signer.</exception>
         public override IWorld Execute(IActionContext context)
         {
             GasTracer.UseGas(1);

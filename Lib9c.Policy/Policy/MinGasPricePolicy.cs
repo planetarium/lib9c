@@ -7,8 +7,8 @@ namespace Nekoyume.Blockchain.Policy
     /// </summary>
     /// <remarks>
     /// This is a block validation rule: it is checked for every transaction of every block
-    /// that a node appends, so the start index of each planet must be at or after the last
-    /// block that already contains a transaction below the minimum.
+    /// that a node appends, so the start index of each planet must be after the last block
+    /// that already contains a transaction below the minimum.
     /// </remarks>
     public sealed class MinGasPricePolicy : VariableSubPolicy<long>
     {

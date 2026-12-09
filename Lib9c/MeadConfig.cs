@@ -4,9 +4,15 @@ using Libplanet.Types.Assets;
 
 namespace Nekoyume
 {
+    /// <summary>
+    /// Settings for Mead, the gas currency, and its patron (gas sponsorship).
+    /// </summary>
     public static class MeadConfig
     {
-        // mead patron address
+        /// <summary>
+        /// The address of the Planetarium Mead patron, which sponsors the gas of approved
+        /// pledges.
+        /// </summary>
         public static readonly Address PatronAddress = new Address("0xc64c7cBf29BF062acC26024D5b9D1648E8f8D2e1");
 
         /// <summary>

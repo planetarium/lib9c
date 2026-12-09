@@ -1333,6 +1333,84 @@ namespace Lib9c.Tests
             }
         }
 
+        /// <summary>
+        /// The rule holds even when the patron has no Mead (the old bypass of every gas check),
+        /// and a node with the rule leaves out transactions below the minimum when it proposes
+        /// a block.
+        /// </summary>
+        [Fact]
+        public void MinGasPrice_Before_PatronBypass_And_Not_Proposed()
+        {
+            var adminPrivateKey = new PrivateKey();
+            var adminAddress = adminPrivateKey.Address;
+            var blockPolicySource = new BlockPolicySource();
+            var policy = blockPolicySource.GetPolicy(
+                null,
+                null,
+                null,
+                null,
+                MinGasPricePolicy.Default.Add(
+                    new SpannedSubPolicy<long>(1L, MinGasPricePolicy.MinimumGasPrice)));
+            var mint = new PrepareRewardAssets
+            {
+                RewardPoolAddress = adminAddress,
+                Assets = new List<FungibleAssetValue> { 1 * Currencies.Mead },
+            };
+
+            // The patron gets no Mead.
+            Block genesis = MakeGenesisBlock(
+                new ValidatorSet(
+                    new List<Validator> { new (adminPrivateKey.PublicKey, 10_000_000_000_000_000_000) }),
+                adminAddress,
+                ImmutableHashSet<Address>.Empty,
+                actionBases: new[] { mint },
+                privateKey: adminPrivateKey
+            );
+            using var store = new DefaultStore(null);
+            using var stateStore = new TrieStateStore(new DefaultKeyValueStore(null));
+            var blockChain = BlockChain.Create(
+                policy,
+                new VolatileStagePolicy(),
+                store,
+                stateStore,
+                genesis,
+                new ActionEvaluator(policy.PolicyActionsRegistry, stateStore, new NCActionLoader()),
+                new[] { new BlockRenderer(), }
+            );
+            Assert.True(
+                blockChain.GetWorldState().GetBalance(MeadConfig.PatronAddress, Currencies.Mead)
+                < 1 * Currencies.Mead);
+
+            var action = new DailyReward { avatarAddress = adminAddress };
+            var zeroGas = Transaction.Create(
+                0,
+                adminPrivateKey,
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: Currencies.Mead * 0,
+                actions: new ActionBase[] { action, }.ToPlainValues());
+            var noGas = Transaction.Create(
+                0,
+                adminPrivateKey,
+                genesis.Hash,
+                new ActionBase[] { action, }.ToPlainValues());
+            var minGas = Transaction.Create(
+                0,
+                adminPrivateKey,
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: FungibleAssetValue.Parse(Currencies.Mead, "0.00001"),
+                actions: new ActionBase[] { action, }.ToPlainValues());
+            Assert.IsType<TxPolicyViolationException>(policy.ValidateNextBlockTx(blockChain, zeroGas));
+            Assert.IsType<TxPolicyViolationException>(policy.ValidateNextBlockTx(blockChain, noGas));
+            Assert.Null(policy.ValidateNextBlockTx(blockChain, minGas));
+
+            // A transaction below the minimum is not proposed.
+            blockChain.StageTransaction(zeroGas);
+            Block block = blockChain.ProposeBlock(adminPrivateKey);
+            Assert.Empty(block.Transactions);
+        }
+
         private BlockCommit GenerateBlockCommit(
             Block block, ValidatorSet validatorSet, IEnumerable<PrivateKey> validatorPrivateKeys)
         {
