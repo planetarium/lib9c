@@ -1405,10 +1405,26 @@ namespace Lib9c.Tests
             Assert.IsType<TxPolicyViolationException>(policy.ValidateNextBlockTx(blockChain, noGas));
             Assert.Null(policy.ValidateNextBlockTx(blockChain, minGas));
 
-            // A transaction below the minimum is not proposed.
-            blockChain.StageTransaction(zeroGas);
+            // A transaction below the minimum is not proposed, while one at the minimum is.
+            // Fresh signers so that both have the next nonce (0) and only the gas differs.
+            var zeroGasToPropose = Transaction.Create(
+                0,
+                new PrivateKey(),
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: Currencies.Mead * 0,
+                actions: new ActionBase[] { action, }.ToPlainValues());
+            var minGasToPropose = Transaction.Create(
+                0,
+                new PrivateKey(),
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: FungibleAssetValue.Parse(Currencies.Mead, "0.00001"),
+                actions: new ActionBase[] { action, }.ToPlainValues());
+            blockChain.StageTransaction(zeroGasToPropose);
+            blockChain.StageTransaction(minGasToPropose);
             Block block = blockChain.ProposeBlock(adminPrivateKey);
-            Assert.Empty(block.Transactions);
+            Assert.Equal(minGasToPropose.Id, Assert.Single(block.Transactions).Id);
         }
 
         private BlockCommit GenerateBlockCommit(
