@@ -41593,6 +41593,12 @@ references:
   commentId: F:Nekoyume.MeadConfig.PatronAddress
   fullName: Nekoyume.MeadConfig.PatronAddress
   nameWithType: MeadConfig.PatronAddress
+- uid: Nekoyume.MeadConfig.RequestPledgeMead
+  name: RequestPledgeMead
+  href: api/Nekoyume.MeadConfig.html#Nekoyume_MeadConfig_RequestPledgeMead
+  commentId: F:Nekoyume.MeadConfig.RequestPledgeMead
+  fullName: Nekoyume.MeadConfig.RequestPledgeMead
+  nameWithType: MeadConfig.RequestPledgeMead
 - uid: Nekoyume.Model
   name: Nekoyume.Model
   href: api/Nekoyume.Model.html

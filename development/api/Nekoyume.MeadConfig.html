@@ -6,7 +6,7 @@
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <meta name="title" content="Class MeadConfig | Lib9c ">
       
-      
+      <meta name="description" content="Settings for Mead, the gas currency, and its patron (gas sponsorship).">
       <link rel="icon" href="../favicon.ico">
       <link rel="stylesheet" href="../public/docfx.min.css">
       <link rel="stylesheet" href="../public/main.css">
@@ -89,7 +89,7 @@
 
 
   <h1 id="Nekoyume_MeadConfig" data-uid="Nekoyume.MeadConfig" class="text-break">
-Class MeadConfig  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/development/Lib9c/MeadConfig.cs/#L5"><i class="bi bi-code-slash"></i></a>
+Class MeadConfig  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/development/Lib9c/MeadConfig.cs/#L10"><i class="bi bi-code-slash"></i></a>
   </h1>
 
   <div class="facts text-secondary">
@@ -97,7 +97,8 @@ Class MeadConfig  <a class="header-action link-secondary" title="View source" hr
   <dl><dt>Assembly</dt><dd>Lib9c.dll</dd></dl>
   </div>
 
-  <div class="markdown summary"></div>
+  <div class="markdown summary"><p>Settings for Mead, the gas currency, and its patron (gas sponsorship).</p>
+</div>
   <div class="markdown conceptual"></div>
 
   <div class="codewrapper">
@@ -155,10 +156,12 @@ Class MeadConfig  <a class="header-action link-secondary" title="View source" hr
 
   <h3 id="Nekoyume_MeadConfig_PatronAddress" data-uid="Nekoyume.MeadConfig.PatronAddress">
   PatronAddress
-  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/development/Lib9c/MeadConfig.cs/#L8"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/development/Lib9c/MeadConfig.cs/#L16"><i class="bi bi-code-slash"></i></a>
   </h3>
 
-  <div class="markdown level1 summary"></div>
+  <div class="markdown level1 summary"><p>The address of the Planetarium Mead patron, which sponsors the gas of approved
+pledges.</p>
+</div>
   <div class="markdown level1 conceptual"></div>
 
   <div class="codewrapper">
@@ -183,10 +186,48 @@ Class MeadConfig  <a class="header-action link-secondary" title="View source" hr
 
 
 
+  <h3 id="Nekoyume_MeadConfig_RequestPledgeMead" data-uid="Nekoyume.MeadConfig.RequestPledgeMead">
+  RequestPledgeMead
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/development/Lib9c/MeadConfig.cs/#L28"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The Mead that <a class="xref" href="Nekoyume.Action.RequestPledge.html">RequestPledge</a> sends from the patron to the agent
+when the pledge is requested: 0.0001 Mead.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static readonly FungibleAssetValue RequestPledgeMead</code></pre>
+  </div>
+
+
+
+
+  <h4 class="section">Field Value</h4>
+  <dl class="parameters">
+    <dt><span class="xref">FungibleAssetValue</span></dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+  <h4 class="section" id="Nekoyume_MeadConfig_RequestPledgeMead_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>It only has to pay for the agent's <a class="xref" href="Nekoyume.Action.ApprovePledge.html">ApprovePledge</a> transaction.
+The clients send it with a gas price of 0.00001 Mead and a gas limit of 1, and
+<a class="xref" href="Nekoyume.Action.ValidatorDelegation.Mortgage.html">Mortgage</a> needs gas price × gas limit, so
+this is ten times that.  After the approval the Planetarium guild pays the gas.</p>
+</div>
+
+
+
+
+
 </article>
 
         <div class="contribution d-print-none">
-          <a href="https://github.com/planetarium/lib9c/blob/development/Lib9c/MeadConfig.cs/#L5" class="edit-link">Edit this page</a>
+          <a href="https://github.com/planetarium/lib9c/blob/development/Lib9c/MeadConfig.cs/#L10" class="edit-link">Edit this page</a>
         </div>
 
 
