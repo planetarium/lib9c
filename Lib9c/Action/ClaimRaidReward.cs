@@ -38,6 +38,12 @@ namespace Nekoyume.Action
             GasTracer.UseGas(1);
             IWorld states = context.PreviousState;
 
+            // Validate that the avatar address belongs to the signer.
+            if (!Addresses.CheckAvatarAddrIsContainedInAgent(context.Signer, AvatarAddress))
+            {
+                throw new InvalidAddressException();
+            }
+
             var addressesHex = GetSignerAndOtherAddressesHex(context, AvatarAddress);
             var started = DateTimeOffset.UtcNow;
             Log.Debug("{AddressesHex}ClaimRaidReward exec started", addressesHex);
