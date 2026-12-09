@@ -26,7 +26,7 @@ namespace Lib9c.Tests.Action
             var sheets = TableSheetsImporter.ImportSheets();
             var tableSheets = new TableSheets(sheets);
             var agentAddress = new PrivateKey().Address;
-            var avatarAddress = new PrivateKey().Address;
+            var avatarAddress = Addresses.GetAvatarAddress(agentAddress, 0);
             IWorld state = new World(MockUtil.MockModernWorldState);
 
             var runeWeightSheet = new RuneWeightSheet();
@@ -141,7 +141,7 @@ namespace Lib9c.Tests.Action
                         new ActionContext
                         {
                             BlockIndex = blockIndex,
-                            Signer = default,
+                            Signer = agentAddress,
                             PreviousState = state,
                             RandomSeed = 0,
                         }));
@@ -182,12 +182,49 @@ namespace Lib9c.Tests.Action
             AssertKillReward(Null.Value, 150L, 1);
         }
 
-        private static void AssertKillReward(IValue boostScheduleSheet, long blockIndex, int multiplier)
+        /// <summary>
+        /// A claimable kill reward of an avatar cannot be claimed by an agent that does not own
+        /// the avatar.
+        /// </summary>
+        [Fact]
+        public void Execute_Throw_InvalidAddressException_WhenSignerDoesNotOwnAvatar()
+        {
+            var agentAddress = new PrivateKey().Address;
+            var avatarAddress = Addresses.GetAvatarAddress(agentAddress, 0);
+            var (state, _) = CreateClaimableState(agentAddress, avatarAddress, Null.Value);
+            var action = new ClaimWordBossKillReward { AvatarAddress = avatarAddress };
+
+            Assert.Throws<InvalidAddressException>(
+                () => action.Execute(
+                    new ActionContext
+                    {
+                        BlockIndex = 150L,
+                        Signer = new PrivateKey().Address,
+                        PreviousState = state,
+                        RandomSeed = 0,
+                    }));
+
+            // The owner can still claim it.
+            var nextState = action.Execute(
+                new ActionContext
+                {
+                    BlockIndex = 150L,
+                    Signer = agentAddress,
+                    PreviousState = state,
+                    RandomSeed = 0,
+                });
+            Assert.Equal(
+                200 * CrystalCalculator.CRYSTAL,
+                nextState.GetBalance(agentAddress, CrystalCalculator.CRYSTAL));
+        }
+
+        private static (IWorld State, TableSheets TableSheets) CreateClaimableState(
+            Address agentAddress,
+            Address avatarAddress,
+            IValue boostScheduleSheet)
         {
             var sheets = TableSheetsImporter.ImportSheets();
             var tableSheets = new TableSheets(sheets);
-            var agentAddress = new PrivateKey().Address;
-            var avatarAddress = new PrivateKey().Address;
             var runeWeightSheet = new RuneWeightSheet();
             runeWeightSheet.Set("id,boss_id,rank,rune_id,weight\n1,900001,0,10001,100\n");
             var killRewardSheet = new WorldBossKillRewardSheet();
@@ -226,6 +263,16 @@ namespace Lib9c.Tests.Action
                 .SetLegacyState(Addresses.GetWorldBossKillRewardRecordAddress(avatarAddress, 1), rewardRecord.Serialize())
                 .SetLegacyState(Addresses.GetWorldBossAddress(1), worldBossState.Serialize())
                 .SetLegacyState(Addresses.GetRaiderAddress(avatarAddress, 1), new RaiderState().Serialize());
+
+            return (state, tableSheets);
+        }
+
+        private static void AssertKillReward(IValue boostScheduleSheet, long blockIndex, int multiplier)
+        {
+            var agentAddress = new PrivateKey().Address;
+            var avatarAddress = Addresses.GetAvatarAddress(agentAddress, 0);
+            var (state, tableSheets) = CreateClaimableState(
+                agentAddress, avatarAddress, boostScheduleSheet);
 
             var nextState = new ClaimWordBossKillReward { AvatarAddress = avatarAddress }.Execute(
                 new ActionContext

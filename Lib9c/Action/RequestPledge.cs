@@ -1,5 +1,4 @@
 using Bencodex.Types;
-using Lib9c;
 using Libplanet.Action;
 using Libplanet.Action.State;
 using Libplanet.Crypto;
@@ -46,7 +45,7 @@ namespace Nekoyume.Action
             }
 
             return states
-                .TransferAsset(context, context.Signer, AgentAddress, 1 * Currencies.Mead)
+                .TransferAsset(context, context.Signer, AgentAddress, MeadConfig.RequestPledgeMead)
                 .SetLegacyState(
                     contractAddress,
                     List.Empty
