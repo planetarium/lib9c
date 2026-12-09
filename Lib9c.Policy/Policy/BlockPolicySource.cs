@@ -6,6 +6,7 @@ using Libplanet.Action.Loader;
 using Libplanet.Action.State;
 using Libplanet.Blockchain;
 using Libplanet.Blockchain.Policies;
+using Libplanet.Types.Assets;
 using Libplanet.Types.Blocks;
 using Libplanet.Types.Tx;
 using Nekoyume.Action;
@@ -60,37 +61,43 @@ namespace Nekoyume.Blockchain.Policy
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.Odin,
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Odin,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Odin,
-                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.Odin
+                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.Odin,
+                    minGasPricePolicy: MinGasPricePolicy.Odin
                 ),
                 Planet.OdinInternal => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.OdinInternal,
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Odin,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Odin,
-                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.OdinInternal
+                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.OdinInternal,
+                    minGasPricePolicy: MinGasPricePolicy.OdinInternal
                 ),
                 Planet.Heimdall => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.Heimdall,
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Heimdall,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Heimdall,
-                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.Heimdall
+                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.Heimdall,
+                    minGasPricePolicy: MinGasPricePolicy.Heimdall
                 ),
                 Planet.HeimdallInternal => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.Heimdall,
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Heimdall,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Heimdall,
-                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.HeimdallInternal
+                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.HeimdallInternal,
+                    minGasPricePolicy: MinGasPricePolicy.HeimdallInternal
                 ),
                 Planet.Thor => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.Thor,
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Thor,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Thor,
-                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.Thor
+                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.Thor,
+                    minGasPricePolicy: MinGasPricePolicy.Thor
                 ),
                 Planet.ThorInternal => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.Thor,
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Thor,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Thor,
-                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.ThorInternal
+                    maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.ThorInternal,
+                    minGasPricePolicy: MinGasPricePolicy.ThorInternal
                 ),
                 _ => throw new ArgumentException(
                     $"Can't retrieve policy for given planet ({planet})",
@@ -111,12 +118,16 @@ namespace Nekoyume.Blockchain.Policy
         /// <param name="maxTransactionsPerSignerPerBlockPolicy">The maximum number of
         /// <see cref="Transaction{T}"/>s from a single miner that a <see cref="Block{T}"/>
         /// can have.</param>
+        /// <param name="minGasPricePolicy">The minimum gas price that every transaction of
+        /// a block must carry, by block index.  <see langword="null"/> means
+        /// <see cref="MinGasPricePolicy.Default"/> (off).</param>
         /// <returns>A <see cref="BlockPolicy"/> constructed from given parameters.</returns>
         internal IBlockPolicy GetPolicy(
             IVariableSubPolicy<long> maxTransactionsBytesPolicy,
             IVariableSubPolicy<int> minTransactionsPerBlockPolicy,
             IVariableSubPolicy<int> maxTransactionsPerBlockPolicy,
-            IVariableSubPolicy<int> maxTransactionsPerSignerPerBlockPolicy)
+            IVariableSubPolicy<int> maxTransactionsPerSignerPerBlockPolicy,
+            IVariableSubPolicy<long>? minGasPricePolicy = null)
         {
 #if LIB9C_DEV_EXTENSIONS || UNITY_EDITOR
             var data = TestbedHelper.LoadData<TestbedCreateAvatar>("TestbedCreateAvatar");
@@ -130,10 +141,12 @@ namespace Nekoyume.Blockchain.Policy
                 ?? MaxTransactionsPerBlockPolicy.Default;
             maxTransactionsPerSignerPerBlockPolicy = maxTransactionsPerSignerPerBlockPolicy
                 ?? MaxTransactionsPerSignerPerBlockPolicy.Default;
+            IVariableSubPolicy<long> minGasPrice = minGasPricePolicy
+                ?? MinGasPricePolicy.Default;
 
             Func<BlockChain, Transaction, TxPolicyViolationException?> validateNextBlockTx =
                 (blockChain, transaction) => ValidateNextBlockTxRaw(
-                    blockChain, _actionLoader, transaction);
+                    blockChain, _actionLoader, transaction, minGasPrice);
             Func<BlockChain, Block, BlockPolicyViolationException?> validateNextBlock =
                 (blockchain, block) => ValidateNextBlockRaw(
                     block,
@@ -177,7 +190,8 @@ namespace Nekoyume.Blockchain.Policy
         internal static TxPolicyViolationException? ValidateNextBlockTxRaw(
             BlockChain blockChain,
             IActionLoader actionLoader,
-            Transaction transaction)
+            Transaction transaction,
+            IVariableSubPolicy<long>? minGasPricePolicy = null)
         {
             // Avoid NRE when genesis block appended
             long index = blockChain.Count > 0 ? blockChain.Tip.Index + 1 : 0;
@@ -198,6 +212,14 @@ namespace Nekoyume.Blockchain.Policy
 
             try
             {
+                // Checked before the bypass below so that the minimum gas price holds even if
+                // the patron runs out of Mead.  It only applies from the start index of the
+                // planet, so earlier blocks are validated as before.
+                if (ValidateMinGasPrice(transaction, index, minGasPricePolicy) is { } tpve)
+                {
+                    return tpve;
+                }
+
                 // This block is used to bypass transactions before mead has been created.
                 // It's no longer required for future transactions, so better to be removed later.
                 if (blockChain
@@ -226,6 +248,66 @@ namespace Nekoyume.Blockchain.Policy
             {
                 return new TxPolicyViolationException(
                     $"Transaction {transaction.Id} has invalid signature.",
+                    transaction.Id);
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Checks the gas settings of <paramref name="transaction"/> against the minimum gas
+        /// price that <paramref name="minGasPricePolicy"/> gives for
+        /// <paramref name="blockIndex"/>.  When the minimum is <c>0</c> (the rule is off)
+        /// nothing is checked.  Otherwise the gas price must be in
+        /// <see cref="Currencies.Mead"/> and at least the minimum, and the gas limit must be
+        /// at least 1.
+        /// </summary>
+        /// <param name="transaction">The transaction to check.</param>
+        /// <param name="blockIndex">The index of the block that would contain
+        /// <paramref name="transaction"/>.</param>
+        /// <param name="minGasPricePolicy">The minimum gas price by block index.
+        /// <see langword="null"/> means the rule is off.</param>
+        /// <returns>A <see cref="TxPolicyViolationException"/> if the transaction breaks the
+        /// rule, otherwise <see langword="null"/>.</returns>
+        internal static TxPolicyViolationException? ValidateMinGasPrice(
+            Transaction transaction,
+            long blockIndex,
+            IVariableSubPolicy<long>? minGasPricePolicy)
+        {
+            long minimum = minGasPricePolicy?.Getter(blockIndex) ?? 0L;
+            if (minimum <= 0)
+            {
+                return null;
+            }
+
+            if (!(transaction.MaxGasPrice is { } gasPrice && transaction.GasLimit is { } gasLimit))
+            {
+                return new TxPolicyViolationException(
+                    "Transaction has no gas price or limit.",
+                    transaction.Id);
+            }
+
+            if (!gasPrice.Currency.Equals(Currencies.Mead))
+            {
+                return new TxPolicyViolationException(
+                    $"Transaction gas price is not in {Currencies.Mead.Ticker}: " +
+                    $"{gasPrice.Currency}.",
+                    transaction.Id);
+            }
+
+            if (gasPrice.RawValue < minimum)
+            {
+                return new TxPolicyViolationException(
+                    $"Transaction gas price {gasPrice} is lower than the minimum " +
+                    $"{FungibleAssetValue.FromRawValue(Currencies.Mead, minimum)} " +
+                    $"at block #{blockIndex}.",
+                    transaction.Id);
+            }
+
+            if (gasLimit < 1)
+            {
+                return new TxPolicyViolationException(
+                    $"Transaction gas limit {gasLimit} is lower than 1 at block #{blockIndex}.",
                     transaction.Id);
             }
 
