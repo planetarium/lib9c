@@ -998,11 +998,11 @@ namespace Lib9c.Tests
                 FungibleAssetValue.Parse(Currencies.Mead, "0.00001"),
                 FungibleAssetValue.FromRawValue(Currencies.Mead, min));
 
-            Assert.Equal(0L, MinGasPricePolicy.Odin.Getter(20_567_034L));
-            Assert.Equal(min, MinGasPricePolicy.Odin.Getter(20_567_035L));
+            Assert.Equal(0L, MinGasPricePolicy.Odin.Getter(20_589_199L));
+            Assert.Equal(min, MinGasPricePolicy.Odin.Getter(20_589_200L));
             Assert.Equal(min, MinGasPricePolicy.Odin.Getter(long.MaxValue));
-            Assert.Equal(0L, MinGasPricePolicy.Heimdall.Getter(12_057_538L));
-            Assert.Equal(min, MinGasPricePolicy.Heimdall.Getter(12_057_539L));
+            Assert.Equal(0L, MinGasPricePolicy.Heimdall.Getter(12_079_699L));
+            Assert.Equal(min, MinGasPricePolicy.Heimdall.Getter(12_079_700L));
             Assert.Equal(min, MinGasPricePolicy.Heimdall.Getter(long.MaxValue));
 
             foreach (var off in new[]

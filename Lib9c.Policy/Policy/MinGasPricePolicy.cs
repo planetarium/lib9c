@@ -20,12 +20,12 @@ namespace Nekoyume.Blockchain.Policy
         /// <summary>
         /// The first Odin block index where <see cref="MinimumGasPrice"/> applies.
         /// </summary>
-        public const long OdinStartIndex = 20_567_035L;
+        public const long OdinStartIndex = 20_589_200L;
 
         /// <summary>
         /// The first Heimdall block index where <see cref="MinimumGasPrice"/> applies.
         /// </summary>
-        public const long HeimdallStartIndex = 12_057_539L;
+        public const long HeimdallStartIndex = 12_079_700L;
 
         private MinGasPricePolicy(long defaultValue)
             : base(defaultValue)
