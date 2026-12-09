@@ -23,10 +23,19 @@ namespace Nekoyume.Action
 
         Address IClaimWordBossKillRewardV1.AvatarAddress => AvatarAddress;
 
+        /// <inheritdoc />
+        /// <exception cref="InvalidAddressException">Thrown if the avatar address does not
+        /// belong to the signer.</exception>
         public override IWorld Execute(IActionContext context)
         {
             GasTracer.UseGas(1);
             IWorld states = context.PreviousState;
+
+            // Validate that the avatar address belongs to the signer.
+            if (!Addresses.CheckAvatarAddrIsContainedInAgent(context.Signer, AvatarAddress))
+            {
+                throw new InvalidAddressException();
+            }
 
             Dictionary<Type, (Address, ISheet)> sheets = states.GetSheets(sheetTypes: new [] {
                 typeof(WorldBossCharacterSheet),

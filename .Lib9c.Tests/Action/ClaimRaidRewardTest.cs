@@ -46,7 +46,7 @@ namespace Lib9c.Tests.Action
         public void Execute(Type exc, int rank, int latestRank)
         {
             Address agentAddress = default;
-            var avatarAddress = new PrivateKey().Address;
+            var avatarAddress = Addresses.GetAvatarAddress(agentAddress, 0);
             var bossRow = _tableSheets.WorldBossListSheet.OrderedList.First();
             var raiderAddress = Addresses.GetRaiderAddress(avatarAddress, bossRow.Id);
             var highScore = 0L;
@@ -190,6 +190,59 @@ namespace Lib9c.Tests.Action
             AssertRankReward(csv.Serialize(), expectedMultiplier);
         }
 
+        /// <summary>
+        /// A claimable reward of an avatar cannot be claimed by an agent that does not own the
+        /// avatar.
+        /// </summary>
+        [Fact]
+        public void Execute_Throw_InvalidAddressException_WhenSignerDoesNotOwnAvatar()
+        {
+            const int rank = 5;
+            var ownerAddress = new PrivateKey().Address;
+            var otherAddress = new PrivateKey().Address;
+            var avatarAddress = Addresses.GetAvatarAddress(ownerAddress, 0);
+            var bossRow = _tableSheets.WorldBossListSheet.OrderedList.First();
+            var raiderAddress = Addresses.GetRaiderAddress(avatarAddress, bossRow.Id);
+            var characterRow = _tableSheets.WorldBossCharacterSheet[bossRow.BossId];
+            var highScore = characterRow.WaveStats
+                .Where(w => w.Wave <= rank)
+                .Sum(w => (long)w.HP);
+            var avatarState = AvatarState.Create(
+                avatarAddress,
+                ownerAddress,
+                0,
+                _tableSheets.GetAvatarSheets(),
+                default
+            );
+            var state = _state
+                .SetLegacyState(raiderAddress, new RaiderState { HighScore = highScore }.Serialize())
+                .SetAvatarState(avatarAddress, avatarState);
+            var action = new ClaimRaidReward(avatarAddress);
+
+            Assert.Throws<InvalidAddressException>(
+                () => action.Execute(
+                    new ActionContext
+                    {
+                        Signer = otherAddress,
+                        BlockIndex = 5055201L,
+                        RandomSeed = 0,
+                        PreviousState = state,
+                    }));
+
+            // The owner can still claim it.
+            var nextState = action.Execute(
+                new ActionContext
+                {
+                    Signer = ownerAddress,
+                    BlockIndex = 5055201L,
+                    RandomSeed = 0,
+                    PreviousState = state,
+                });
+            Assert.Equal(
+                rank,
+                nextState.GetRaiderState(raiderAddress).LatestRewardRank);
+        }
+
         [Fact]
         public void Execute_IsUnchangedWhenTheChainWasNeverPatchedWithBoostScheduleSheet()
         {
@@ -202,7 +255,7 @@ namespace Lib9c.Tests.Action
             const long blockIndex = 5055201L;
             const int randomSeed = 0;
             Address agentAddress = default;
-            var avatarAddress = new PrivateKey().Address;
+            var avatarAddress = Addresses.GetAvatarAddress(agentAddress, 0);
             var bossRow = _tableSheets.WorldBossListSheet.OrderedList.First();
             var raiderAddress = Addresses.GetRaiderAddress(avatarAddress, bossRow.Id);
             var characterRow = _tableSheets.WorldBossCharacterSheet[bossRow.BossId];

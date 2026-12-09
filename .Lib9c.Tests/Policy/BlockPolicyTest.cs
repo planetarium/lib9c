@@ -910,6 +910,523 @@ namespace Lib9c.Tests
             Assert.True(blockChain.ContainsBlock(block3.Hash));
         }
 
+        /// <summary>
+        /// The minimum gas price is checked only from the start index, and only when it is on.
+        /// </summary>
+        [Theory]
+        // Before the start index nothing changes: a zero gas price passes.
+        [InlineData(9L, "0", 1L, null, true)]
+        // From the start index.
+        [InlineData(10L, "0", 1L, null, false)]
+        [InlineData(10L, "0.000009999999999999", 1L, null, false)]
+        [InlineData(10L, "0.00001", 1L, null, true)]
+        [InlineData(11L, "0.00002", 4L, null, true)]
+        [InlineData(10L, "0.00001", 0L, null, false)]
+        // A currency that is not Mead, even with the same ticker.
+        [InlineData(10L, "1", 1L, "NCG", false)]
+        [InlineData(10L, "0.00001", 1L, "FakeMead", false)]
+        public void ValidateMinGasPrice(
+            long blockIndex,
+            string gasPrice,
+            long gasLimit,
+            string currencyKind,
+            bool valid)
+        {
+            var policy = MinGasPricePolicy.Default.Add(
+                new SpannedSubPolicy<long>(10L, MinGasPricePolicy.MinimumGasPrice));
+            var currency = currencyKind switch
+            {
+                "NCG" => Currency.Legacy("NCG", 2, null),
+                "FakeMead" => Currency.Legacy("Mead", 18, new PrivateKey().Address),
+                _ => Currencies.Mead,
+            };
+            var tx = Transaction.Create(
+                0,
+                _privateKey,
+                null,
+                gasLimit: gasLimit,
+                maxGasPrice: FungibleAssetValue.Parse(currency, gasPrice),
+                actions: Array.Empty<IValue>());
+
+            var result = BlockPolicySource.ValidateMinGasPrice(tx, blockIndex, policy);
+
+            if (valid)
+            {
+                Assert.Null(result);
+            }
+            else
+            {
+                Assert.IsType<TxPolicyViolationException>(result);
+            }
+        }
+
+        /// <summary>
+        /// A transaction without gas settings breaks the rule from the start index, and nothing
+        /// is checked while the rule is off.
+        /// </summary>
+        [Fact]
+        public void ValidateMinGasPrice_NoGas_And_Off()
+        {
+            var policy = MinGasPricePolicy.Default.Add(
+                new SpannedSubPolicy<long>(10L, MinGasPricePolicy.MinimumGasPrice));
+            var noGas = Transaction.Create(0, _privateKey, null, Array.Empty<IValue>());
+            var zeroGas = Transaction.Create(
+                0,
+                _privateKey,
+                null,
+                gasLimit: 0,
+                maxGasPrice: Currencies.Mead * 0,
+                actions: Array.Empty<IValue>());
+
+            Assert.Null(BlockPolicySource.ValidateMinGasPrice(noGas, 9L, policy));
+            Assert.IsType<TxPolicyViolationException>(
+                BlockPolicySource.ValidateMinGasPrice(noGas, 10L, policy));
+            Assert.Null(BlockPolicySource.ValidateMinGasPrice(zeroGas, 10L, null));
+            Assert.Null(
+                BlockPolicySource.ValidateMinGasPrice(
+                    zeroGas, long.MaxValue, MinGasPricePolicy.Default));
+        }
+
+        /// <summary>
+        /// The start index of each planet.
+        /// </summary>
+        [Fact]
+        public void MinGasPricePolicy_Planets()
+        {
+            const long min = MinGasPricePolicy.MinimumGasPrice;
+            Assert.Equal(
+                FungibleAssetValue.Parse(Currencies.Mead, "0.00001"),
+                FungibleAssetValue.FromRawValue(Currencies.Mead, min));
+
+            Assert.Equal(0L, MinGasPricePolicy.Odin.Getter(20_567_034L));
+            Assert.Equal(min, MinGasPricePolicy.Odin.Getter(20_567_035L));
+            Assert.Equal(min, MinGasPricePolicy.Odin.Getter(long.MaxValue));
+            Assert.Equal(0L, MinGasPricePolicy.Heimdall.Getter(12_057_538L));
+            Assert.Equal(min, MinGasPricePolicy.Heimdall.Getter(12_057_539L));
+            Assert.Equal(min, MinGasPricePolicy.Heimdall.Getter(long.MaxValue));
+
+            foreach (var off in new[]
+                     {
+                         MinGasPricePolicy.Default,
+                         MinGasPricePolicy.Thor,
+                         MinGasPricePolicy.OdinInternal,
+                         MinGasPricePolicy.HeimdallInternal,
+                         MinGasPricePolicy.ThorInternal,
+                     })
+            {
+                Assert.Equal(0L, off.Getter(long.MaxValue));
+            }
+        }
+
+        /// <summary>
+        /// A block with a transaction below the minimum gas price cannot be appended from the
+        /// start index, while the same block is still valid before it.  A block with the normal
+        /// gas price is valid either way.
+        /// </summary>
+        [Theory]
+        [InlineData("0", 1L, false)]
+        [InlineData("0", 2L, true)]
+        [InlineData("0.00001", 1L, true)]
+        public void Append_MinGasPrice(string gasPrice, long startIndex, bool valid)
+        {
+            var adminPrivateKey = new PrivateKey();
+            var adminAddress = adminPrivateKey.Address;
+            var blockPolicySource = new BlockPolicySource();
+            var mint = new PrepareRewardAssets
+            {
+                RewardPoolAddress = adminAddress,
+                Assets = new List<FungibleAssetValue> { 1 * Currencies.Mead },
+            };
+            var mint2 = new PrepareRewardAssets
+            {
+                RewardPoolAddress = MeadConfig.PatronAddress,
+                Assets = new List<FungibleAssetValue> { 1 * Currencies.Mead },
+            };
+            var validatorSet = new ValidatorSet(
+                new List<Validator> { new (adminPrivateKey.PublicKey, 10_000_000_000_000_000_000) });
+            Block genesis = MakeGenesisBlock(
+                validatorSet,
+                adminAddress,
+                ImmutableHashSet<Address>.Empty,
+                actionBases: new[] { mint, mint2 },
+                privateKey: adminPrivateKey
+            );
+
+            BlockChain MakeChain(IBlockPolicy policy)
+            {
+                var stateStore = new TrieStateStore(new DefaultKeyValueStore(null));
+                return BlockChain.Create(
+                    policy,
+                    new VolatileStagePolicy(),
+                    new DefaultStore(null),
+                    stateStore,
+                    genesis,
+                    new ActionEvaluator(
+                        policy.PolicyActionsRegistry,
+                        stateStore,
+                        new NCActionLoader()
+                    ),
+                    new[] { new BlockRenderer(), }
+                );
+            }
+
+            // A proposer without the rule puts the transaction in block #1.
+            var proposer = MakeChain(blockPolicySource.GetPolicy(null, null, null, null));
+            proposer.MakeTransaction(
+                adminPrivateKey,
+                new ActionBase[] { new DailyReward { avatarAddress = adminAddress } },
+                maxGasPrice: FungibleAssetValue.Parse(Currencies.Mead, gasPrice),
+                gasLimit: 1L);
+            Block block = proposer.ProposeBlock(adminPrivateKey);
+            Assert.Equal(1L, block.Index);
+            Assert.Single(block.Transactions);
+            var commit = GenerateBlockCommit(
+                block,
+                proposer.GetNextWorldState().GetValidatorSet(),
+                new[] { adminPrivateKey });
+
+            var follower = MakeChain(
+                blockPolicySource.GetPolicy(
+                    null,
+                    null,
+                    null,
+                    null,
+                    MinGasPricePolicy.Default.Add(
+                        new SpannedSubPolicy<long>(
+                            startIndex, MinGasPricePolicy.MinimumGasPrice))));
+            if (valid)
+            {
+                follower.Append(block, commit);
+                Assert.Equal(block.Hash, follower.Tip.Hash);
+            }
+            else
+            {
+                Assert.Throws<TxPolicyViolationException>(() => follower.Append(block, commit));
+                Assert.Equal(genesis.Hash, follower.Tip.Hash);
+            }
+        }
+
+        /// <summary>
+        /// With the reduced Mead of <see cref="RequestPledge"/>, the agent can approve the
+        /// pledge with the gas the clients use (0.00001 Mead × 1), and after joining a guild
+        /// the guild pays the gas of the agent's next transaction.
+        /// </summary>
+        [Fact]
+        public void PayMeadWithGuild_After_Approve_With_RequestPledgeMead()
+        {
+            var validatorPrivateKey = new PrivateKey();
+            var adminPrivateKey = new PrivateKey();
+            var guildMasterPrivateKey = new PrivateKey();
+            var signerPrivateKey = new PrivateKey();
+            var adminAddress = adminPrivateKey.Address;
+            var gasPrice = FungibleAssetValue.Parse(Currencies.Mead, "0.00001");
+
+            var blockPolicySource = new BlockPolicySource(actionLoader: new GasActionLoader());
+            var policy = blockPolicySource.GetPolicy(null, null, null, null);
+            Block genesis = MakeGenesisBlock(
+                new ValidatorSet(
+                    new List<Validator> { new (validatorPrivateKey.PublicKey, 10_000_000_000_000_000_000) }),
+                adminAddress,
+                ImmutableHashSet.Create(adminAddress),
+                new AuthorizedMinersState(new[] { new PrivateKey().Address, }, 5, 10)
+            );
+            using var store = new DefaultStore(null);
+            using var stateStore = new TrieStateStore(new DefaultKeyValueStore(null));
+            var blockChain = BlockChain.Create(
+                policy,
+                new VolatileStagePolicy(),
+                store,
+                stateStore,
+                genesis,
+                new ActionEvaluator(policy.PolicyActionsRegistry, stateStore, new GasActionLoader()),
+                new[] { new BlockRenderer(), }
+            );
+            BlockCommit commit = null;
+
+            void NextBlock()
+            {
+                var block = blockChain.ProposeBlock(adminPrivateKey, commit);
+                commit = GenerateBlockCommit(
+                    block,
+                    blockChain.GetNextWorldState().GetValidatorSet(),
+                    new[] { validatorPrivateKey });
+                blockChain.Append(block, commit);
+            }
+
+            // What the patron's RequestPledge leaves: a pending contract and the reduced Mead.
+            var action1 = new PrepareRewardAssets
+            {
+                RewardPoolAddress = adminAddress,
+                Assets = new List<FungibleAssetValue> { Currencies.Mead * 10 },
+            };
+            blockChain.MakeTransaction(
+                adminPrivateKey,
+                new ActionBase[] { action1 });
+            var action2 = new PrepareRewardAssets
+            {
+                RewardPoolAddress = signerPrivateKey.Address,
+                Assets = new List<FungibleAssetValue> { MeadConfig.RequestPledgeMead },
+            };
+            blockChain.MakeTransaction(
+                adminPrivateKey,
+                new ActionBase[] { action2 });
+            NextBlock();
+
+            blockChain.MakeTransaction(
+                guildMasterPrivateKey,
+                new ActionBase[] { new MakeGuild(validatorPrivateKey.Address), });
+            var action3 = new RequestPledgePatron
+            {
+                AgentAddress = signerPrivateKey.Address,
+                RefillMead = RequestPledge.DefaultRefillMead,
+            };
+            blockChain.MakeTransaction(
+                adminPrivateKey,
+                new ActionBase[] { action3 });
+            NextBlock();
+            Assert.Equal(
+                MeadConfig.RequestPledgeMead,
+                blockChain.GetNextWorldState().GetBalance(signerPrivateKey.Address, Currencies.Mead));
+
+            var repo = new GuildRepository(
+                new World(blockChain.GetNextWorldState()), new ActionContext { });
+            var guildAddress = repo.GetJoinedGuild(new AgentAddress(guildMasterPrivateKey.Address)).Value;
+            var guildMint = Currencies.Mead * 10;
+            var action4 = new PrepareRewardAssets
+            {
+                RewardPoolAddress = (Address)guildAddress,
+                Assets = new List<FungibleAssetValue> { guildMint },
+            };
+            blockChain.MakeTransaction(
+                adminPrivateKey,
+                new ActionBase[] { action4 });
+
+            // The agent approves with its own Mead: not in a guild yet.
+            var approveTx = blockChain.MakeTransaction(
+                signerPrivateKey,
+                new ActionBase[] { new ApprovePledge { PatronAddress = MeadConfig.PatronAddress } },
+                maxGasPrice: gasPrice,
+                gasLimit: 1L);
+            var joinTx = blockChain.MakeTransaction(
+                signerPrivateKey,
+                new ActionBase[] { new JoinGuild(guildAddress) },
+                maxGasPrice: gasPrice,
+                gasLimit: 1L);
+            NextBlock();
+            Assert.False(blockChain.GetTxExecution(blockChain.Tip.Hash, approveTx.Id).Fail);
+            Assert.False(blockChain.GetTxExecution(blockChain.Tip.Hash, joinTx.Id).Fail);
+            var contract = Assert.IsType<List>(
+                new World(blockChain.GetNextWorldState())
+                    .GetLegacyState(signerPrivateKey.Address.GetPledgeAddress()));
+            Assert.True(contract[1].ToBoolean());
+            var signerMead = MeadConfig.RequestPledgeMead - gasPrice * 2;
+            Assert.Equal(
+                signerMead,
+                blockChain.GetNextWorldState().GetBalance(signerPrivateKey.Address, Currencies.Mead));
+
+            // From now on the guild pays.
+            var gasTx = blockChain.MakeTransaction(
+                signerPrivateKey,
+                new ActionBase[] { new GasAction { Consumption = 1 } },
+                maxGasPrice: gasPrice,
+                gasLimit: 1L);
+            NextBlock();
+            Assert.False(blockChain.GetTxExecution(blockChain.Tip.Hash, gasTx.Id).Fail);
+            Assert.Equal(
+                signerMead,
+                blockChain.GetNextWorldState().GetBalance(signerPrivateKey.Address, Currencies.Mead));
+            Assert.Equal(
+                guildMint - gasPrice,
+                blockChain.GetNextWorldState().GetBalance(guildAddress, Currencies.Mead));
+        }
+
+        /// <summary>
+        /// The agent's own Mead pays for the approval only while gas price × gas limit fits in
+        /// <see cref="MeadConfig.RequestPledgeMead"/>: up to a gas limit of 10 at 0.00001 Mead.
+        /// </summary>
+        [Theory]
+        [InlineData(1L, true)]
+        [InlineData(10L, true)]
+        [InlineData(11L, false)]
+        public void ApprovePledge_With_RequestPledgeMead(long gasLimit, bool success)
+        {
+            var validatorPrivateKey = new PrivateKey();
+            var adminPrivateKey = new PrivateKey();
+            var patronPrivateKey = new PrivateKey();
+            var signerPrivateKey = new PrivateKey();
+            var adminAddress = adminPrivateKey.Address;
+            var gasPrice = FungibleAssetValue.Parse(Currencies.Mead, "0.00001");
+
+            var blockPolicySource = new BlockPolicySource(actionLoader: new GasActionLoader());
+            var policy = blockPolicySource.GetPolicy(null, null, null, null);
+            Block genesis = MakeGenesisBlock(
+                new ValidatorSet(
+                    new List<Validator> { new (validatorPrivateKey.PublicKey, 10_000_000_000_000_000_000) }),
+                adminAddress,
+                ImmutableHashSet.Create(adminAddress),
+                new AuthorizedMinersState(new[] { new PrivateKey().Address, }, 5, 10)
+            );
+            using var store = new DefaultStore(null);
+            using var stateStore = new TrieStateStore(new DefaultKeyValueStore(null));
+            var blockChain = BlockChain.Create(
+                policy,
+                new VolatileStagePolicy(),
+                store,
+                stateStore,
+                genesis,
+                new ActionEvaluator(policy.PolicyActionsRegistry, stateStore, new GasActionLoader()),
+                new[] { new BlockRenderer(), }
+            );
+            BlockCommit commit = null;
+
+            void NextBlock()
+            {
+                var block = blockChain.ProposeBlock(adminPrivateKey, commit);
+                commit = GenerateBlockCommit(
+                    block,
+                    blockChain.GetNextWorldState().GetValidatorSet(),
+                    new[] { validatorPrivateKey });
+                blockChain.Append(block, commit);
+            }
+
+            var action5 = new PrepareRewardAssets
+            {
+                RewardPoolAddress = patronPrivateKey.Address,
+                Assets = new List<FungibleAssetValue> { Currencies.Mead * 1 },
+            };
+            blockChain.MakeTransaction(
+                adminPrivateKey,
+                new ActionBase[] { action5 });
+            NextBlock();
+
+            // The real RequestPledge, signed by a patron.
+            var action6 = new RequestPledge
+            {
+                AgentAddress = signerPrivateKey.Address,
+                RefillMead = RequestPledge.DefaultRefillMead,
+            };
+            blockChain.MakeTransaction(
+                patronPrivateKey,
+                new ActionBase[] { action6 });
+            NextBlock();
+            Assert.Equal(
+                MeadConfig.RequestPledgeMead,
+                blockChain.GetNextWorldState().GetBalance(signerPrivateKey.Address, Currencies.Mead));
+
+            var approveTx = blockChain.MakeTransaction(
+                signerPrivateKey,
+                new ActionBase[] { new ApprovePledge { PatronAddress = patronPrivateKey.Address } },
+                maxGasPrice: gasPrice,
+                gasLimit: gasLimit);
+            NextBlock();
+
+            Assert.Equal(!success, blockChain.GetTxExecution(blockChain.Tip.Hash, approveTx.Id).Fail);
+            var contract = Assert.IsType<List>(
+                new World(blockChain.GetNextWorldState())
+                    .GetLegacyState(signerPrivateKey.Address.GetPledgeAddress()));
+            Assert.Equal(success, contract[1].ToBoolean());
+            if (success)
+            {
+                Assert.Equal(
+                    MeadConfig.RequestPledgeMead - gasPrice,
+                    blockChain.GetNextWorldState().GetBalance(signerPrivateKey.Address, Currencies.Mead));
+            }
+        }
+
+        /// <summary>
+        /// The rule holds even when the patron has no Mead (the old bypass of every gas check),
+        /// and a node with the rule leaves out transactions below the minimum when it proposes
+        /// a block.
+        /// </summary>
+        [Fact]
+        public void MinGasPrice_Before_PatronBypass_And_Not_Proposed()
+        {
+            var adminPrivateKey = new PrivateKey();
+            var adminAddress = adminPrivateKey.Address;
+            var blockPolicySource = new BlockPolicySource();
+            var policy = blockPolicySource.GetPolicy(
+                null,
+                null,
+                null,
+                null,
+                MinGasPricePolicy.Default.Add(
+                    new SpannedSubPolicy<long>(1L, MinGasPricePolicy.MinimumGasPrice)));
+            var mint = new PrepareRewardAssets
+            {
+                RewardPoolAddress = adminAddress,
+                Assets = new List<FungibleAssetValue> { 1 * Currencies.Mead },
+            };
+
+            // The patron gets no Mead.
+            Block genesis = MakeGenesisBlock(
+                new ValidatorSet(
+                    new List<Validator> { new (adminPrivateKey.PublicKey, 10_000_000_000_000_000_000) }),
+                adminAddress,
+                ImmutableHashSet<Address>.Empty,
+                actionBases: new[] { mint },
+                privateKey: adminPrivateKey
+            );
+            using var store = new DefaultStore(null);
+            using var stateStore = new TrieStateStore(new DefaultKeyValueStore(null));
+            var blockChain = BlockChain.Create(
+                policy,
+                new VolatileStagePolicy(),
+                store,
+                stateStore,
+                genesis,
+                new ActionEvaluator(policy.PolicyActionsRegistry, stateStore, new NCActionLoader()),
+                new[] { new BlockRenderer(), }
+            );
+            Assert.True(
+                blockChain.GetWorldState().GetBalance(MeadConfig.PatronAddress, Currencies.Mead)
+                < 1 * Currencies.Mead);
+
+            var action = new DailyReward { avatarAddress = adminAddress };
+            var zeroGas = Transaction.Create(
+                0,
+                adminPrivateKey,
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: Currencies.Mead * 0,
+                actions: new ActionBase[] { action, }.ToPlainValues());
+            var noGas = Transaction.Create(
+                0,
+                adminPrivateKey,
+                genesis.Hash,
+                new ActionBase[] { action, }.ToPlainValues());
+            var minGas = Transaction.Create(
+                0,
+                adminPrivateKey,
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: FungibleAssetValue.Parse(Currencies.Mead, "0.00001"),
+                actions: new ActionBase[] { action, }.ToPlainValues());
+            Assert.IsType<TxPolicyViolationException>(policy.ValidateNextBlockTx(blockChain, zeroGas));
+            Assert.IsType<TxPolicyViolationException>(policy.ValidateNextBlockTx(blockChain, noGas));
+            Assert.Null(policy.ValidateNextBlockTx(blockChain, minGas));
+
+            // A transaction below the minimum is not proposed, while one at the minimum is.
+            // Fresh signers so that both have the next nonce (0) and only the gas differs.
+            var zeroGasToPropose = Transaction.Create(
+                0,
+                new PrivateKey(),
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: Currencies.Mead * 0,
+                actions: new ActionBase[] { action, }.ToPlainValues());
+            var minGasToPropose = Transaction.Create(
+                0,
+                new PrivateKey(),
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: FungibleAssetValue.Parse(Currencies.Mead, "0.00001"),
+                actions: new ActionBase[] { action, }.ToPlainValues());
+            blockChain.StageTransaction(zeroGasToPropose);
+            blockChain.StageTransaction(minGasToPropose);
+            Block block = blockChain.ProposeBlock(adminPrivateKey);
+            Assert.Equal(minGasToPropose.Id, Assert.Single(block.Transactions).Id);
+        }
+
         private BlockCommit GenerateBlockCommit(
             Block block, ValidatorSet validatorSet, IEnumerable<PrivateKey> validatorPrivateKeys)
         {
