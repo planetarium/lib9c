@@ -11,6 +11,7 @@ namespace Nekoyume.Blockchain
     using Libplanet.Blockchain.Policies;
     using Libplanet.Crypto;
     using Libplanet.Types.Tx;
+    using Nekoyume.ValidatorDelegation;
 
     public class NCStagePolicy : IStagePolicy
     {
@@ -97,6 +98,15 @@ namespace Nekoyume.Blockchain
 
         public bool Stage(BlockChain blockChain, Transaction transaction)
         {
+            // Do not stage a transaction of a revoked validator operator: it would be rejected
+            // by BlockPolicySource.ValidateNextBlockTxRaw anyway.  Checked outside the try block
+            // below so that it is not bypassed on an exception.
+            long nextIndex = blockChain.Count > 0 ? blockChain.Tip.Index + 1 : 0;
+            if (ConsensusKeyRotation.IsRevokedSigner(transaction.Signer, nextIndex))
+            {
+                return false;
+            }
+
             try
             {
                 if (_accessControlService?.GetTxQuotaAsync(transaction.Signer).Result is { } acsTxQuota)

@@ -21,7 +21,11 @@ namespace Lib9c.Plugin
             _actionEvaluator = new ActionEvaluator(
                 new PolicyActionsRegistry(
                     beginBlockActions: new IAction[] {
-                        new SlashValidator(),
+                        // Must be the first begin-block action.  See BlockPolicySource.
+                        new RotateValidatorConsensusKey(),
+                        // SlashValidator is disabled as in BlockPolicySource: punishment brings
+                        // no benefit to single-validator planets and only leaves a path to halt
+                        // the chain with an evidence forged by a compromised consensus key.
                         new AllocateGuildReward(),
                         new AllocateReward(),
                     }.ToImmutableArray(),

@@ -12,6 +12,7 @@ using Libplanet.Types.Tx;
 using Nekoyume.Action;
 using Nekoyume.Action.Loader;
 using Nekoyume.Action.ValidatorDelegation;
+using Nekoyume.ValidatorDelegation;
 
 #if UNITY_EDITOR || UNITY_STANDALONE
 using UniRx;
@@ -161,6 +162,9 @@ namespace Nekoyume.Blockchain.Policy
             return new BlockPolicy(
                 policyActionsRegistry: new PolicyActionsRegistry(
                     beginBlockActions: new IAction[] {
+                        // Must be the first begin-block action, so that the rewards of the
+                        // activation block already go to the reward recipient.
+                        new RotateValidatorConsensusKey(),
                         // new SlashValidator(),
                         new AllocateGuildReward(),
                         new AllocateReward(),
@@ -201,6 +205,16 @@ namespace Nekoyume.Blockchain.Policy
                 return new TxPolicyViolationException(
                     $"Transaction {transaction.Id} has too many actions: " +
                     $"{transaction.Actions?.Count}",
+                    transaction.Id);
+            }
+            else if (ConsensusKeyRotation.IsRevokedSigner(transaction.Signer, index))
+            {
+                // The operator address of a validator whose consensus key has been rotated
+                // cannot sign transactions after the activation block.  Gated by the height so
+                // that the blocks before the rotation are still valid.
+                return new TxPolicyViolationException(
+                    $"Transaction {transaction.Id} is signed by a revoked validator operator " +
+                    $"{transaction.Signer}.",
                     transaction.Id);
             }
             else if (IsObsolete(transaction, actionLoader, index))
