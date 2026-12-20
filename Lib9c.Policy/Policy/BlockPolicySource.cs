@@ -156,30 +156,10 @@ namespace Nekoyume.Blockchain.Policy
                     maxTransactionsPerBlockPolicy,
                     maxTransactionsPerSignerPerBlockPolicy);
 
-            // FIXME: Slight inconsistency due to pre-existing delegate.
-            // WARNING: If the block actions in the policyActionsRegistry have been modified,
-            // the constructor of the PluginActionEvaluator must be modified as well.
+            // The policy actions are shared with PluginActionEvaluator through
+            // NCPolicyActions, so the two lists cannot drift apart.
             return new BlockPolicy(
-                policyActionsRegistry: new PolicyActionsRegistry(
-                    beginBlockActions: new IAction[] {
-                        // Must be the first begin-block action, so that the rewards of the
-                        // activation block already go to the reward recipient.
-                        new RotateValidatorConsensusKey(),
-                        // new SlashValidator(),
-                        new AllocateGuildReward(),
-                        new AllocateReward(),
-                    }.ToImmutableArray(),
-                    endBlockActions: new IAction[] {
-                        new UpdateValidators(),
-                        new RecordProposer(),
-                        new RewardGold(),
-                    }.ToImmutableArray(),
-                    beginTxActions: new IAction[] {
-                        new Mortgage(),
-                    }.ToImmutableArray(),
-                    endTxActions: new IAction[] {
-                        new Reward(), new Refund(),
-                    }.ToImmutableArray()),
+                policyActionsRegistry: NCPolicyActions.CreateRegistry(),
                 blockInterval: BlockInterval,
                 validateNextBlockTx: validateNextBlockTx,
                 validateNextBlock: validateNextBlock,
