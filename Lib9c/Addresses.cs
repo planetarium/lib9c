@@ -273,6 +273,15 @@ namespace Nekoyume
         public static readonly Address ValidatorRewardBase
             = new Address("0000000000000000000000000000000000000314");
 
+        /// <summary>
+        /// An account address that records validator consensus key rotations.
+        /// It maps a rotated (new) consensus address to its operator address, and
+        /// an operator address to its rotation record (reward recipient, revoked flag).
+        /// See <see cref="ValidatorDelegation.ConsensusKeyRotation"/>.
+        /// </summary>
+        public static readonly Address ValidatorConsensusKeyRotation
+            = new Address("0000000000000000000000000000000000000315");
+
         #endregion
 
         #region Migration
