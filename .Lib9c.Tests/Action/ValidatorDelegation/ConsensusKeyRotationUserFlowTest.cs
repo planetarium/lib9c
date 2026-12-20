@@ -162,4 +162,61 @@ public class ConsensusKeyRotationUserFlowTest
             Assert.Equal(currency * 0, world.GetBalance(operatorAddress, currency));
         }
     }
+
+    [Fact]
+    public void CreatePledge_AfterRotation_PointsPlanetariumGuildToOperator()
+    {
+        // Given: no planetarium guild yet, and a block proposed by the new key.
+        var (_, _, _, world) = InitializeUtil.InitializeStates();
+        var adminAddress = new PrivateKey().Address;
+        world = world
+            .SetLegacyState(Addresses.Admin, new AdminState(adminAddress, long.MaxValue).Serialize())
+            .MintAsset(new ActionContext(), MeadConfig.PatronAddress, Currencies.Mead * 100)
+            .SetDelegationMigrationHeight(0);
+        var height = 1L;
+        world = DelegationUtil.EnsureValidatorPromotionReady(
+            world, _oldKey.PublicKey, 50, height);
+        var power = new ValidatorRepository(world, new ActionContext())
+            .GetDelegatee(_oldKey.Address).Power;
+        world = world.SetValidatorSet(new ValidatorSet(new List<Validator>
+        {
+            new (_oldKey.PublicKey, power),
+        }));
+        var activation = height + 1;
+        using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
+        {
+            new ConsensusKeyRotation.Entry(
+                _oldKey.PublicKey, _newKey.PublicKey, _recipient, activation),
+        });
+        world = new RotateValidatorConsensusKey().Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = activation,
+            IsPolicyAction = true,
+        });
+
+        // When
+        var pledged = new PrivateKey().Address;
+        var action = new CreatePledge
+        {
+            PatronAddress = MeadConfig.PatronAddress,
+            Mead = RequestPledge.DefaultRefillMead,
+            AgentAddresses = new List<(Address, Address)> { (pledged, pledged.GetPledgeAddress()) },
+        };
+        world = action.Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = activation + 1,
+            Signer = adminAddress,
+            Miner = _newKey.Address,
+            RandomSeed = 0,
+        });
+
+        // Then: the planetarium guild delegates to the operator, and the pledged agent joined.
+        var repository = new GuildRepository(world, new ActionContext());
+        var guildAddress = repository.GetJoinedGuild(GuildConfig.PlanetariumGuildOwner);
+        Assert.NotNull(guildAddress);
+        Assert.Equal(_oldKey.Address, repository.GetGuild(guildAddress!.Value).ValidatorAddress);
+        Assert.Equal(guildAddress, repository.GetJoinedGuild(new AgentAddress(pledged)));
+    }
 }
