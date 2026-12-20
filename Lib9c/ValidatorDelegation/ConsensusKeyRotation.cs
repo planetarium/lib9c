@@ -37,8 +37,25 @@ namespace Nekoyume.ValidatorDelegation
     /// </summary>
     public static class ConsensusKeyRotation
     {
+        /// <summary>
+        /// The number of blocks after <see cref="Entry.ActivationHeight"/> during which the
+        /// rotation may still be applied (retried).  Outside
+        /// [<c>ActivationHeight</c>, <c>ActivationHeight + ActivationWindow</c>] an entry does
+        /// nothing, so an entry that reaches a network whose height is already far beyond the
+        /// activation height does not fire there.
+        /// </summary>
+        public const long ActivationWindow = 3600L;
+
         // NOTE: Put the actual rotation entries here (compressed public keys in hex).
         // e.g. Entry.FromHex("03...old", "02...new", "0x...reward recipient", 12345678L),
+        //
+        // WARNING:
+        // - Never remove or edit an entry once it has been released.  Re-executing past blocks
+        //   (resync, replay) with a different table produces a different state.
+        // - The table is network specific.  The internal network and the mainnet share the old
+        //   public keys, so an artifact built with the internal entries must never be deployed
+        //   to the mainnet, and vice versa.  Build and release each network's artifact with its
+        //   own table.
         private static readonly ImmutableArray<Entry> DefaultEntries =
             ImmutableArray<Entry>.Empty;
 
@@ -51,11 +68,13 @@ namespace Nekoyume.ValidatorDelegation
 
         /// <summary>
         /// Overrides <see cref="Entries"/> in the current asynchronous control flow.
-        /// <b>For tests only.</b>  Dispose the returned object to restore the previous entries.
+        /// <b>For tests only</b> (exposed to the test assembly through
+        /// <c>InternalsVisibleTo</c>).  Dispose the returned object to restore the previous
+        /// entries.
         /// </summary>
         /// <param name="entries">The entries to use.</param>
         /// <returns>An object that restores the previous entries when disposed.</returns>
-        public static IDisposable OverrideEntriesForTesting(IEnumerable<Entry> entries)
+        internal static IDisposable OverrideEntriesForTesting(IEnumerable<Entry> entries)
         {
             var array = entries.ToImmutableArray();
             Validate(array);
@@ -65,10 +84,23 @@ namespace Nekoyume.ValidatorDelegation
         }
 
         /// <summary>
+        /// Returns <see langword="true"/> if <paramref name="blockIndex"/> is within the
+        /// activation window of <paramref name="entry"/>.
+        /// </summary>
+        /// <param name="entry">The rotation entry.</param>
+        /// <param name="blockIndex">The block index.</param>
+        /// <returns><see langword="true"/> if the rotation may be applied at the block.
+        /// </returns>
+        public static bool IsInActivationWindow(Entry entry, long blockIndex)
+            => blockIndex >= entry.ActivationHeight
+                && blockIndex - entry.ActivationHeight <= ActivationWindow;
+
+        /// <summary>
         /// Returns <see langword="true"/> if a transaction signed by <paramref name="signer"/>
         /// must be rejected from a block at <paramref name="blockIndex"/>, i.e. the signer is
-        /// the operator address of a rotated validator of this chain and the block comes after
-        /// the activation height.
+        /// the operator address of a rotated validator of this chain and the block is the
+        /// activation block or later.  The activation block itself is included so that the
+        /// operator cannot act in the block that executes the rotation.
         /// <para>
         /// The table holds entries of several planets whose heights differ, so an entry only
         /// applies to the chain where <paramref name="tipState"/> has a validator delegatee
@@ -88,9 +120,13 @@ namespace Nekoyume.ValidatorDelegation
             IWorldState? state = null;
             foreach (var entry in Entries)
             {
-                if (blockIndex > entry.ActivationHeight
-                    && entry.Operator.Equals(signer)
-                    && IsValidatorOfThisChain(state ??= tipState(), entry))
+                if (blockIndex < entry.ActivationHeight || !entry.Operator.Equals(signer))
+                {
+                    continue;
+                }
+
+                state ??= tipState();
+                if (IsValidatorOfThisChain(state, entry))
                 {
                     return true;
                 }
@@ -107,7 +143,7 @@ namespace Nekoyume.ValidatorDelegation
         /// </exception>
         public static void Validate(IReadOnlyCollection<Entry> entries)
         {
-            var oldKeys = new HashSet<PublicKey>();
+            var publicKeys = new HashSet<PublicKey>();
             var addresses = new HashSet<Address>();
             foreach (var entry in entries)
             {
@@ -117,24 +153,18 @@ namespace Nekoyume.ValidatorDelegation
                         $"The old and new public keys are the same: {entry.OldPublicKey}.");
                 }
 
-                if (entry.RewardRecipient.Equals(entry.Operator)
-                    || entry.RewardRecipient.Equals(entry.NewConsensusAddress))
-                {
-                    throw new ArgumentException(
-                        "The reward recipient must differ from the operator and the new " +
-                        $"consensus address: {entry.RewardRecipient}.");
-                }
-
                 if (entry.ActivationHeight <= 0)
                 {
                     throw new ArgumentException(
                         $"The activation height must be positive: {entry.ActivationHeight}.");
                 }
 
-                if (!oldKeys.Add(entry.OldPublicKey))
+                // Every old and new public key must be distinct across all entries.
+                if (!publicKeys.Add(entry.OldPublicKey) || !publicKeys.Add(entry.NewPublicKey))
                 {
                     throw new ArgumentException(
-                        $"The old public key is duplicated: {entry.OldPublicKey}.");
+                        "A public key is duplicated across entries: " +
+                        $"{entry.OldPublicKey}, {entry.NewPublicKey}.");
                 }
 
                 // Every operator and new consensus address must be distinct across entries
@@ -144,6 +174,18 @@ namespace Nekoyume.ValidatorDelegation
                     throw new ArgumentException(
                         "An operator or a new consensus address is duplicated: " +
                         $"{entry.Operator}, {entry.NewConsensusAddress}.");
+                }
+            }
+
+            // A reward recipient must not be the operator or the new consensus address of any
+            // entry.
+            foreach (var entry in entries)
+            {
+                if (addresses.Contains(entry.RewardRecipient))
+                {
+                    throw new ArgumentException(
+                        "The reward recipient must differ from every operator and new " +
+                        $"consensus address: {entry.RewardRecipient}.");
                 }
             }
         }

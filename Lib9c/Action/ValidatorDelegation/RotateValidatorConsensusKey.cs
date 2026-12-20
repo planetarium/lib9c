@@ -23,10 +23,17 @@ namespace Nekoyume.Action.ValidatorDelegation
     /// block already go to the reward recipient.
     /// </para>
     /// <para>
-    /// An entry is applied when the block index is greater than or equal to its activation
-    /// height and the validator delegatee of the operator still has the old public key.
-    /// After the rotation the delegatee has the new public key, so the entry is never applied
-    /// again.
+    /// An entry is applied when the block index is within
+    /// [<c>ActivationHeight</c>, <c>ActivationHeight + ActivationWindow</c>] and the validator
+    /// delegatee of the operator still has the old public key.  After the rotation the
+    /// delegatee has the new public key, so the entry is never applied again.  If the rotation
+    /// fails (throws) at the activation height, it is retried in every block of the window;
+    /// after the window nothing happens.
+    /// </para>
+    /// <para>
+    /// The operator's pending self-delegation rewards are not claimed (see the comment in the
+    /// rotation); they stay in the distribution pools and can only be paid to the reward
+    /// recipient.
     /// </para>
     /// </summary>
     public sealed class RotateValidatorConsensusKey : ActionBase
@@ -65,7 +72,7 @@ namespace Nekoyume.Action.ValidatorDelegation
 
             foreach (var entry in entries)
             {
-                if (context.BlockIndex < entry.ActivationHeight)
+                if (!ConsensusKeyRotation.IsInActivationWindow(entry, context.BlockIndex))
                 {
                     continue;
                 }
