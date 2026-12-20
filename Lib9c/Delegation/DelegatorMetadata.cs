@@ -112,7 +112,11 @@ namespace Nekoyume.Delegation
 
         public Address DelegationPoolAddress { get; }
 
-        public Address RewardAddress { get; }
+        /// <summary>
+        /// The address that receives the rewards of this delegator.
+        /// It can be changed only by the validator consensus key rotation hard fork.
+        /// </summary>
+        public Address RewardAddress { get; internal set; }
 
         public ImmutableSortedSet<Address> Delegatees { get; private set; }
 

@@ -1,0 +1,180 @@
+#nullable enable
+using System;
+using System.Linq;
+using Bencodex.Types;
+using Lib9c;
+using Libplanet.Action;
+using Libplanet.Action.State;
+using Libplanet.Types.Consensus;
+using Nekoyume.Action.Guild.Migration.LegacyModels;
+using Nekoyume.Model.Guild;
+using Nekoyume.Module;
+using Nekoyume.Module.Guild;
+using Nekoyume.Module.ValidatorDelegation;
+using Nekoyume.ValidatorDelegation;
+
+namespace Nekoyume.Action.ValidatorDelegation
+{
+    /// <summary>
+    /// A begin-block policy action that executes the validator consensus key rotations of
+    /// <see cref="ConsensusKeyRotation.Entries"/>.
+    /// <para>
+    /// It must be the very first begin-block action so that the rewards of the activation
+    /// block already go to the reward recipient.
+    /// </para>
+    /// <para>
+    /// An entry is applied when the block index is greater than or equal to its activation
+    /// height and the validator delegatee of the operator still has the old public key.
+    /// After the rotation the delegatee has the new public key, so the entry is never applied
+    /// again.
+    /// </para>
+    /// </summary>
+    public sealed class RotateValidatorConsensusKey : ActionBase
+    {
+        /// <summary>
+        /// Creates a new instance of <see cref="RotateValidatorConsensusKey"/>.
+        /// </summary>
+        public RotateValidatorConsensusKey()
+        {
+        }
+
+        /// <inheritdoc cref="IAction.PlainValue"/>
+        public override IValue PlainValue => Null.Value;
+
+        /// <inheritdoc cref="IAction.LoadPlainValue(IValue)"/>
+        public override void LoadPlainValue(IValue plainValue)
+        {
+            // Method intentionally left empty.
+        }
+
+        /// <inheritdoc cref="IAction.Execute(IActionContext)"/>
+        public override IWorld Execute(IActionContext context)
+        {
+            var world = context.PreviousState;
+            var entries = ConsensusKeyRotation.Entries;
+
+            if (entries.Count == 0)
+            {
+                return world;
+            }
+
+            if (world.GetDelegationMigrationHeight() is null)
+            {
+                return world;
+            }
+
+            foreach (var entry in entries)
+            {
+                if (context.BlockIndex < entry.ActivationHeight)
+                {
+                    continue;
+                }
+
+                var repository = new ValidatorRepository(world, context);
+                if (!repository.TryGetDelegatee(entry.Operator, out var delegatee)
+                    || !delegatee.PublicKey.Equals(entry.OldPublicKey))
+                {
+                    continue;
+                }
+
+                world = Rotate(world, context, entry);
+            }
+
+            return world;
+        }
+
+        private static IWorld Rotate(
+            IWorld world, IActionContext context, ConsensusKeyRotation.Entry entry)
+        {
+            var height = context.BlockIndex;
+            var operatorAddress = entry.Operator;
+            var rewardRecipient = entry.RewardRecipient;
+
+            var checkRepository = new ValidatorRepository(world, context);
+            if (checkRepository.TryGetDelegatee(entry.NewConsensusAddress, out _))
+            {
+                throw new InvalidOperationException(
+                    "The new consensus address already has a validator delegatee.");
+            }
+
+            // 1. Record the rotation first, so that every reward recipient lookup below
+            //    (and in the following policy actions of this block) sees the new recipient.
+            world = world.SetValidatorKeyRotation(entry, height);
+
+            // 2. Re-key the validator delegatee: new public key, default commission,
+            //    jailed/tombstoned cleared.
+            var validatorRepository = new ValidatorRepository(world, context);
+            var validatorDelegatee = validatorRepository.GetDelegatee(operatorAddress);
+            var power = validatorDelegatee.Power;
+            if (power.IsZero)
+            {
+                throw new InvalidOperationException(
+                    "The validator to rotate has no voting power.");
+            }
+
+            validatorDelegatee.RotateConsensusKey(entry.NewPublicKey, height);
+            validatorRepository.SetDelegatee(validatorDelegatee);
+
+            // 3. Replace the old public key with the new one in the validator list.
+            var validatorList = validatorRepository.GetValidatorList()
+                .RemoveValidator(entry.OldPublicKey)
+                .SetValidator(new Validator(entry.NewPublicKey, power));
+            validatorRepository.SetValidatorList(validatorList);
+
+            // 4. Redirect the self-delegation rewards (validator side) to the recipient and
+            //    claim what has been accumulated so far.
+            var validatorDelegator = validatorRepository.GetDelegator(operatorAddress);
+            validatorDelegator.Metadata.RewardAddress = rewardRecipient;
+            validatorRepository.SetDelegator(validatorDelegator);
+            validatorDelegator.ClaimReward(validatorDelegatee, height);
+
+            // 5. Same for the guild side.
+            var guildRepository = new GuildRepository(validatorRepository.World, context);
+            if (guildRepository.TryGetDelegatee(operatorAddress, out var guildDelegatee))
+            {
+                guildDelegatee.Metadata.Jailed = false;
+                guildDelegatee.Metadata.JailedUntil = -1L;
+                guildDelegatee.Metadata.Tombstoned = false;
+                guildRepository.SetDelegatee(guildDelegatee);
+
+                var guildDelegator = guildRepository.GetDelegator(operatorAddress);
+                guildDelegator.Metadata.RewardAddress = rewardRecipient;
+                guildRepository.SetDelegator(guildDelegator);
+                guildDelegator.ClaimReward(guildDelegatee, height);
+            }
+
+            world = guildRepository.World;
+
+            // 6. Write the consensus validator set in the same block.  The end-block
+            //    UpdateValidators then sees the same set and list, so it does not bring the old
+            //    key back.  Only the old key is replaced; other validators are left as they are.
+            var validatorSet = world.GetValidatorSet();
+            if (validatorSet.ContainsPublicKey(entry.OldPublicKey))
+            {
+                var validators = validatorSet.Validators
+                    .Where(v => !v.PublicKey.Equals(entry.OldPublicKey))
+                    .Append(new Validator(entry.NewPublicKey, power))
+                    .ToList();
+                world = world.SetValidatorSet(new ValidatorSet(validators));
+            }
+
+            // 7. Sweep the operator's balances to the reward recipient.
+            var currencies = new[]
+            {
+                world.GetGoldCurrency(),
+                Currencies.Mead,
+                Currencies.GuildGold,
+            };
+            foreach (var currency in currencies)
+            {
+                var balance = world.GetBalance(operatorAddress, currency);
+                if (balance.Sign > 0)
+                {
+                    world = world.TransferAsset(context, operatorAddress, rewardRecipient, balance);
+                }
+            }
+
+            return world;
+        }
+    }
+}
