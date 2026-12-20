@@ -174,6 +174,43 @@ namespace Lib9c.Tests.Policy
                 chain, new NCActionLoader(), operatorTx));
         }
 
+        [Fact]
+        public void EntryOfAnotherPlanet_DoesNotRejectItsOperator()
+        {
+            // An entry of another planet: its operator is not a validator of this chain.
+            var otherOperatorKey = new PrivateKey();
+            using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
+            {
+                new ConsensusKeyRotation.Entry(
+                    otherOperatorKey.PublicKey, new PrivateKey().PublicKey, _recipient, 1L),
+            });
+            var policy = new BlockPolicySource().GetPolicy(null!, null!, null!, null!);
+            var genesis = MakeGenesisBlock(_oldKey);
+            using var store = new MemoryStore();
+            using var keyValueStore = new MemoryKeyValueStore();
+            using var stateStore = new TrieStateStore(keyValueStore);
+            var chain = BlockChain.Create(
+                policy,
+                new VolatileStagePolicy(),
+                store,
+                stateStore,
+                genesis,
+                new ActionEvaluator(
+                    policy.PolicyActionsRegistry, stateStore, new NCActionLoader()));
+            BlockCommit? lastCommit = null;
+            for (var i = 1L; i <= 3; i++)
+            {
+                lastCommit = AppendBlock(chain, _oldKey, lastCommit);
+            }
+
+            var tx = Transaction.Create(
+                0, otherOperatorKey, genesis.Hash, Array.Empty<IValue>());
+            Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(
+                chain, new NCActionLoader(), tx));
+            Assert.True(new NCStagePolicy(TimeSpan.FromHours(1), 100).Stage(chain, tx));
+            Assert.False(chain.GetNextWorldState()!.HasAnyValidatorKeyRotation());
+        }
+
         private static BlockCommit AppendBlock(
             BlockChain chain, PrivateKey proposer, BlockCommit? lastCommit)
         {

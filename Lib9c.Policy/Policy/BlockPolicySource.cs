@@ -207,7 +207,8 @@ namespace Nekoyume.Blockchain.Policy
                     $"{transaction.Actions?.Count}",
                     transaction.Id);
             }
-            else if (ConsensusKeyRotation.IsRevokedSigner(transaction.Signer, index))
+            else if (ConsensusKeyRotation.IsRevokedSigner(
+                transaction.Signer, index, () => blockChain.GetWorldState()))
             {
                 // The operator address of a validator whose consensus key has been rotated
                 // cannot sign transactions after the activation block.  Gated by the height so

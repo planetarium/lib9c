@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
+using Bencodex.Types;
+using Libplanet.Action.State;
 using Libplanet.Crypto;
 
 namespace Nekoyume.ValidatorDelegation
@@ -65,18 +67,30 @@ namespace Nekoyume.ValidatorDelegation
         /// <summary>
         /// Returns <see langword="true"/> if a transaction signed by <paramref name="signer"/>
         /// must be rejected from a block at <paramref name="blockIndex"/>, i.e. the signer is
-        /// the operator address of a rotated validator and the block comes after the
-        /// activation height.
+        /// the operator address of a rotated validator of this chain and the block comes after
+        /// the activation height.
+        /// <para>
+        /// The table holds entries of several planets whose heights differ, so an entry only
+        /// applies to the chain where <paramref name="tipState"/> has a validator delegatee
+        /// at the operator address with the old or the new public key.  Otherwise a past block
+        /// of another planet that is higher than the activation height would become invalid.
+        /// </para>
         /// </summary>
         /// <param name="signer">The signer of the transaction.</param>
         /// <param name="blockIndex">The index of the block that would include the
         /// transaction.</param>
+        /// <param name="tipState">The state of the chain's tip.  It is read only when the
+        /// signer and the height match an entry.</param>
         /// <returns><see langword="true"/> if the signer is revoked at the height.</returns>
-        public static bool IsRevokedSigner(Address signer, long blockIndex)
+        public static bool IsRevokedSigner(
+            Address signer, long blockIndex, Func<IWorldState> tipState)
         {
+            IWorldState? state = null;
             foreach (var entry in Entries)
             {
-                if (blockIndex > entry.ActivationHeight && entry.Operator.Equals(signer))
+                if (blockIndex > entry.ActivationHeight
+                    && entry.Operator.Equals(signer)
+                    && IsValidatorOfThisChain(state ??= tipState(), entry))
                 {
                     return true;
                 }
@@ -178,6 +192,20 @@ namespace Nekoyume.ValidatorDelegation
                     PublicKey.FromHex(newPublicKeyHex),
                     new Address(rewardRecipientHex),
                     activationHeight);
+        }
+
+        private static bool IsValidatorOfThisChain(IWorldState state, Entry entry)
+        {
+            // The first element of a serialized ValidatorDelegatee is its compressed public key.
+            if (state.GetAccountState(Addresses.ValidatorDelegatee).GetState(entry.Operator)
+                    is not List { Count: > 0 } list
+                || list[0] is not Binary binary)
+            {
+                return false;
+            }
+
+            var publicKey = new PublicKey(binary.ByteArray);
+            return publicKey.Equals(entry.OldPublicKey) || publicKey.Equals(entry.NewPublicKey);
         }
 
         private sealed class Restorer : IDisposable

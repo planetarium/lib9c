@@ -102,7 +102,8 @@ namespace Nekoyume.Blockchain
             // by BlockPolicySource.ValidateNextBlockTxRaw anyway.  Checked outside the try block
             // below so that it is not bypassed on an exception.
             long nextIndex = blockChain.Count > 0 ? blockChain.Tip.Index + 1 : 0;
-            if (ConsensusKeyRotation.IsRevokedSigner(transaction.Signer, nextIndex))
+            if (ConsensusKeyRotation.IsRevokedSigner(
+                    transaction.Signer, nextIndex, () => blockChain.GetWorldState()))
             {
                 return false;
             }
