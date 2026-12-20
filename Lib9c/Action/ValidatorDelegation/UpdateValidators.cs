@@ -4,6 +4,7 @@ using Libplanet.Action.State;
 using Libplanet.Action;
 using Libplanet.Types.Consensus;
 using Nekoyume.ValidatorDelegation;
+using Nekoyume.Module.ValidatorDelegation;
 using Nekoyume.Model.Guild;
 using Nekoyume.Action.Guild.Migration.LegacyModels;
 
@@ -32,8 +33,24 @@ namespace Nekoyume.Action.ValidatorDelegation
             var repository = new ValidatorRepository(world, context);
             var validators = repository.GetValidatorList().ActiveSet();
 
-            foreach (var deactivated in prevValidators.Select(v => v.OperatorAddress)
-                .Except(validators.Select(v => v.OperatorAddress)))
+            // Never write an empty validator set: the chain could not commit any further
+            // block.  No block that has been committed so far wrote an empty set (the chain
+            // would have halted), so this guard does not change the result of past blocks.
+            if (validators.Count == 0)
+            {
+                return world;
+            }
+
+            // The consensus address of a validator may be a rotated one, while its delegatee
+            // is stored under the operator address.
+            var prevOperators = prevValidators
+                .Select(v => world.ResolveValidatorOperator(v.OperatorAddress))
+                .ToList();
+            var operators = validators
+                .Select(v => world.ResolveValidatorOperator(v.OperatorAddress))
+                .ToList();
+
+            foreach (var deactivated in prevOperators.Except(operators))
             {
                 var validatorDelegatee = repository.GetDelegatee(deactivated);
                 validatorDelegatee.Deactivate();
@@ -45,8 +62,7 @@ namespace Nekoyume.Action.ValidatorDelegation
                 repository.UpdateWorld(guildRepository.World);
             }
 
-            foreach (var activated in validators.Select(v => v.OperatorAddress)
-                .Except(prevValidators.Select(v => v.OperatorAddress)))
+            foreach (var activated in operators.Except(prevOperators))
             {
                 var validatorDelegatee = repository.GetDelegatee(activated);
                 validatorDelegatee.Activate();

@@ -120,9 +120,13 @@ namespace Nekoyume.Action.ValidatorDelegation
 
             if (proposerReward.Sign > 0)
             {
+                // The proposer may be a rotated consensus address, and a rotated operator's
+                // rewards go to its reward recipient.
+                var worldState = repository.World;
+                var proposerOperator = worldState.ResolveValidatorOperator(proposerInfo.Proposer);
                 repository.TransferAsset(
                     Addresses.RewardPool,
-                    proposerInfo.Proposer,
+                    worldState.GetValidatorRewardRecipient(proposerOperator),
                     proposerReward);
             }
         }
@@ -148,6 +152,7 @@ namespace Nekoyume.Action.ValidatorDelegation
                 return;
             }
 
+            var worldState = repository.World;
             foreach (Vote vote in lastVotes)
             {
                 if (vote.Flag == VoteFlag.Null || vote.Flag == VoteFlag.Unknown)
@@ -155,8 +160,10 @@ namespace Nekoyume.Action.ValidatorDelegation
                     continue;
                 }
 
+                // A vote may be signed by a rotated consensus key; resolve it to the operator.
                 if (!repository.TryGetDelegatee(
-                    vote.ValidatorPublicKey.Address, out var validatorDelegatee))
+                    worldState.ResolveValidatorOperator(vote.ValidatorPublicKey.Address),
+                    out var validatorDelegatee))
                 {
                     continue;
                 }

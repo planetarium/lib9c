@@ -51,7 +51,15 @@ namespace Nekoyume.Action.ValidatorDelegation
 
             foreach (var abstain in abstainsToSlash)
             {
-                var validatorDelegatee = repository.GetDelegatee(abstain.Address);
+                // An infraction of a revoked (rotated-out) consensus key must not punish the
+                // operator, which keeps the same address.
+                if (world.IsRevokedValidatorOperator(abstain.Address))
+                {
+                    continue;
+                }
+
+                var operatorAddress = world.ResolveValidatorOperator(abstain.Address);
+                var validatorDelegatee = repository.GetDelegatee(operatorAddress);
                 if (validatorDelegatee.Jailed)
                 {
                     continue;
@@ -61,7 +69,7 @@ namespace Nekoyume.Action.ValidatorDelegation
                 validatorDelegatee.Jail(context.BlockIndex + AbstainJailTime);
 
                 var guildRepository = new GuildRepository(repository.World, repository.ActionContext);
-                var guildDelegatee = guildRepository.GetDelegatee(abstain.Address);
+                var guildDelegatee = guildRepository.GetDelegatee(operatorAddress);
                 guildDelegatee.Slash(LivenessSlashFactor, context.BlockIndex, context.BlockIndex);
                 guildDelegatee.Jail(context.BlockIndex + AbstainJailTime);
                 repository.UpdateWorld(guildRepository.World);
@@ -77,12 +85,20 @@ namespace Nekoyume.Action.ValidatorDelegation
                             throw new Exception("Evidence height is greater than block index.");
                         }
 
-                        var validatorDelegatee = repository.GetDelegatee(e.TargetAddress);
+                        // An evidence made with a revoked (rotated-out) consensus key must not
+                        // tombstone the operator, which keeps the same address.
+                        if (world.IsRevokedValidatorOperator(e.TargetAddress))
+                        {
+                            break;
+                        }
+
+                        var targetOperator = world.ResolveValidatorOperator(e.TargetAddress);
+                        var validatorDelegatee = repository.GetDelegatee(targetOperator);
                         validatorDelegatee.Slash(DuplicateVoteSlashFactor, e.Height, context.BlockIndex);
                         validatorDelegatee.Tombstone();
 
                         var guildRepository = new GuildRepository(repository.World, repository.ActionContext);
-                        var guildDelegatee = guildRepository.GetDelegatee(e.TargetAddress);
+                        var guildDelegatee = guildRepository.GetDelegatee(targetOperator);
                         guildDelegatee.Slash(DuplicateVoteSlashFactor, e.Height, context.BlockIndex);
                         guildDelegatee.Tombstone();
                         repository.UpdateWorld(guildRepository.World);
