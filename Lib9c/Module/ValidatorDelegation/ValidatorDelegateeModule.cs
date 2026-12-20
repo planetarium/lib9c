@@ -38,6 +38,14 @@ namespace Nekoyume.Module.ValidatorDelegation
                 throw new InvalidOperationException("The public key already has a validator delegatee.");
             }
 
+            // A public key whose address appears in the consensus key rotation state (a rotated
+            // operator or a new consensus key) cannot become another validator.
+            if (repository.World.IsValidatorKeyRotationAddress(publicKey.Address))
+            {
+                throw new InvalidOperationException(
+                    "The public key is used by a validator consensus key rotation.");
+            }
+
             var validatorDelegatee = new ValidatorDelegatee(
                 publicKey.Address,
                 publicKey,

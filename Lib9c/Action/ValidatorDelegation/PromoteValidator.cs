@@ -76,6 +76,9 @@ namespace Nekoyume.Action.ValidatorDelegation
         {
             GasTracer.UseGas(1);
 
+            // A rotated operator address or a new consensus address cannot act as an operator.
+            context.PreviousState.ThrowIfValidatorKeyRotationAddress(context.Signer);
+
             var world = context.PreviousState;
 
             if (!PublicKey.Address.Equals(context.Signer))
