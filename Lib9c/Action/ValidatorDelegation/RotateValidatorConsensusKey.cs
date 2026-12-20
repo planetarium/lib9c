@@ -121,12 +121,16 @@ namespace Nekoyume.Action.ValidatorDelegation
                 .SetValidator(new Validator(entry.NewPublicKey, power));
             validatorRepository.SetValidatorList(validatorList);
 
-            // 4. Redirect the self-delegation rewards (validator side) to the recipient and
-            //    claim what has been accumulated so far.
+            // 4. Redirect the self-delegation rewards (validator side) to the recipient.
+            //    The pending rewards are NOT claimed here: claiming starts a new reward period
+            //    at this height before the begin-block reward allocation of this block, and a
+            //    delegator that moves later in this block would then be paid this block's
+            //    rewards twice.  The pending share stays in the distribution pool, and the only
+            //    way out of the pool is the delegator's reward address, which is now the
+            //    recipient.
             var validatorDelegator = validatorRepository.GetDelegator(operatorAddress);
             validatorDelegator.Metadata.RewardAddress = rewardRecipient;
             validatorRepository.SetDelegator(validatorDelegator);
-            validatorDelegator.ClaimReward(validatorDelegatee, height);
 
             // 5. Same for the guild side.
             var guildRepository = new GuildRepository(validatorRepository.World, context);
@@ -137,10 +141,10 @@ namespace Nekoyume.Action.ValidatorDelegation
                 guildDelegatee.Metadata.Tombstoned = false;
                 guildRepository.SetDelegatee(guildDelegatee);
 
+                // Same as above: only the reward address is changed, nothing is claimed.
                 var guildDelegator = guildRepository.GetDelegator(operatorAddress);
                 guildDelegator.Metadata.RewardAddress = rewardRecipient;
                 guildRepository.SetDelegator(guildDelegator);
-                guildDelegator.ClaimReward(guildDelegatee, height);
             }
 
             world = guildRepository.World;
