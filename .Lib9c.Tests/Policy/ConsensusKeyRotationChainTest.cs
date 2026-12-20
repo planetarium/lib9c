@@ -298,7 +298,10 @@ namespace Lib9c.Tests.Policy
             BlockChain chain, Block block, params PrivateKey[] signers)
         {
             var validatorSet = chain.GetNextWorldState()!.GetValidatorSet();
+
+            // Votes must be in the order of the validator set (by operator address).
             var votes = signers
+                .OrderBy(signer => signer.Address)
                 .Select(signer => new VoteMetadata(
                     block.Index,
                     0,
