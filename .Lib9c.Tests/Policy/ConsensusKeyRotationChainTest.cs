@@ -11,12 +11,14 @@ namespace Lib9c.Tests.Policy
     using Libplanet.Action.State;
     using Libplanet.Blockchain;
     using Libplanet.Blockchain.Policies;
+    using Libplanet.Common;
     using Libplanet.Crypto;
     using Libplanet.Store;
     using Libplanet.Store.Trie;
     using Libplanet.Types.Assets;
     using Libplanet.Types.Blocks;
     using Libplanet.Types.Consensus;
+    using Libplanet.Types.Evidence;
     using Libplanet.Types.Tx;
     using Nekoyume;
     using Nekoyume.Action;
@@ -36,7 +38,7 @@ namespace Lib9c.Tests.Policy
     /// </summary>
     public class ConsensusKeyRotationChainTest
     {
-        private const long Activation = 3L;
+        private const long Activation = 4L;
 
         // 5 Mead per block: proposer 1% + 4% (0.25) and commission 10% of 4.75 (0.475).
         private static readonly FungibleAssetValue RewardPerBlock =
@@ -49,49 +51,50 @@ namespace Lib9c.Tests.Policy
         [Fact]
         public void Rotation_HandsOverToNewKey()
         {
-            using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
-            {
-                new ConsensusKeyRotation.Entry(
-                    _oldKey.PublicKey, _newKey.PublicKey, _recipient, Activation),
-            });
-            var policy = new BlockPolicySource().GetPolicy(null!, null!, null!, null!);
-            var stagePolicy = new VolatileStagePolicy();
+            using var rotation = OverrideRotation();
             var genesis = MakeGenesisBlock(_oldKey);
-            using var store = new MemoryStore();
-            using var keyValueStore = new MemoryKeyValueStore();
-            using var stateStore = new TrieStateStore(keyValueStore);
-            var chain = BlockChain.Create(
-                policy,
-                stagePolicy,
-                store,
-                stateStore,
-                genesis,
-                new ActionEvaluator(
-                    policy.PolicyActionsRegistry, stateStore, new NCActionLoader()));
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
             var actionLoader = new NCActionLoader();
             var operatorAddress = _oldKey.Address;
             var power = Assert.Single(chain.GetNextWorldState()!.GetValidatorSet().Validators).Power;
 
-            // Blocks 1 .. F - 1: the old key; nothing is rotated yet.
+            // Blocks 1 .. F - 2: the old key; nothing is rotated yet.
             BlockCommit? lastCommit = null;
-            for (var i = 1L; i < Activation; i++)
+            for (var i = 1L; i < Activation - 1; i++)
             {
-                lastCommit = AppendBlock(chain, _oldKey, lastCommit);
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
             }
 
+            // A transaction of the operator is still valid in the block F - 1.
+            var operatorTx = MakeOperatorTransaction(chain, genesis);
+            Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
+            Assert.True(new NCStagePolicy(TimeSpan.FromHours(1), 100).Stage(chain, operatorTx));
+
+            // Block F - 1.
+            lastCommit = AppendBlock(chain, lastCommit, _oldKey);
             var beforeActivation = chain.GetNextWorldState()!;
             Assert.False(beforeActivation.HasAnyValidatorKeyRotation());
             Assert.Equal(
                 _oldKey.PublicKey,
                 Assert.Single(beforeActivation.GetValidatorSet().Validators).PublicKey);
 
-            // A transaction of the operator is still valid in the block F.
-            var operatorTx = MakeOperatorTransaction(chain, genesis);
-            Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
-            Assert.True(new NCStagePolicy(TimeSpan.FromHours(1), 100).Stage(chain, operatorTx));
+            // From the block F, the operator's transactions are rejected and not staged.
+            Assert.IsType<TxPolicyViolationException>(
+                BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
+            var otherTx = Transaction.Create(
+                0, new PrivateKey(), genesis.Hash, Array.Empty<IValue>());
+            var ncStagePolicy = new NCStagePolicy(TimeSpan.FromHours(1), 100);
+            Assert.False(ncStagePolicy.Stage(chain, operatorTx));
+            Assert.True(ncStagePolicy.Stage(chain, otherTx));
+
+            // Even if staged, the proposer ignores it.
+            chain.StageTransaction(operatorTx);
 
             // Block F: still proposed and committed by the old key; it executes the rotation.
-            lastCommit = AppendBlock(chain, _oldKey, lastCommit);
+            var blockF = chain.ProposeBlock(_oldKey, lastCommit);
+            Assert.DoesNotContain(blockF.Transactions, tx => tx.Signer.Equals(operatorAddress));
+            lastCommit = Commit(chain, blockF, _oldKey);
             var afterActivation = chain.GetNextWorldState()!;
             Assert.True(afterActivation.HasAnyValidatorKeyRotation());
             var validator = Assert.Single(afterActivation.GetValidatorSet().Validators);
@@ -101,19 +104,6 @@ namespace Lib9c.Tests.Policy
             Assert.Equal(_newKey.PublicKey, rotatedDelegatee.PublicKey);
             Assert.Equal(Currencies.Mead * 0, afterActivation.GetBalance(operatorAddress, Currencies.Mead));
             Assert.True(afterActivation.GetBalance(_recipient, Currencies.Mead).Sign > 0);
-
-            // From F + 1, the operator's transactions are rejected and not staged.
-            Assert.IsType<TxPolicyViolationException>(
-                BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
-            var otherKey = new PrivateKey();
-            var otherTx = Transaction.Create(
-                0, otherKey, genesis.Hash, Array.Empty<IValue>());
-            var ncStagePolicy = new NCStagePolicy(TimeSpan.FromHours(1), 100);
-            Assert.False(ncStagePolicy.Stage(chain, operatorTx));
-            Assert.True(ncStagePolicy.Stage(chain, otherTx));
-
-            // Even if staged, the proposer ignores it.
-            chain.StageTransaction(operatorTx);
 
             // Blocks F + 1 .. F + 3: proposed and committed by the new key.
             var recipientBalance = afterActivation.GetBalance(_recipient, Currencies.Mead);
@@ -140,27 +130,116 @@ namespace Lib9c.Tests.Policy
         }
 
         [Fact]
+        public void Resync_IsDeterministic()
+        {
+            using var rotation = OverrideRotation();
+            var genesis = MakeGenesisBlock(_oldKey);
+
+            // The first node builds blocks 1 .. F + 3, with the operator trying to sign a
+            // transaction for the blocks F and F + 1.
+            var blocks = new List<Block>();
+            var commits = new List<BlockCommit>();
+            Transaction operatorTx;
+            HashDigest<System.Security.Cryptography.SHA256> firstTipState;
+            using (var first = new TestChain(genesis))
+            {
+                var chain = first.Chain;
+                BlockCommit? lastCommit = null;
+                operatorTx = MakeOperatorTransaction(chain, genesis);
+                for (var i = 1L; i <= Activation + 3; i++)
+                {
+                    if (i == Activation)
+                    {
+                        chain.StageTransaction(operatorTx);
+                    }
+
+                    var proposer = i <= Activation ? _oldKey : _newKey;
+                    var block = chain.ProposeBlock(proposer, lastCommit);
+                    Assert.DoesNotContain(block.Transactions, tx => tx.Id.Equals(operatorTx.Id));
+                    lastCommit = Commit(chain, block, proposer);
+                    blocks.Add(block);
+                    commits.Add(lastCommit);
+                }
+
+                firstTipState = chain.GetNextWorldState()!.Trie.Hash;
+            }
+
+            // The second node syncs the same blocks.  Blocks F and F + 1 that include the
+            // operator's transaction are rejected.
+            using var second = new TestChain(genesis);
+            var syncing = second.Chain;
+            for (var i = 0; i < blocks.Count; i++)
+            {
+                var index = blocks[i].Index;
+                if (index == Activation || index == Activation + 1)
+                {
+                    var signer = index == Activation ? _oldKey : _newKey;
+                    var forged = Forge(blocks[i], signer, operatorTx);
+                    var forgedCommit = MakeCommit(syncing, forged, signer);
+                    Assert.ThrowsAny<InvalidTxException>(() => syncing.Append(forged, forgedCommit));
+                    Assert.Equal(index, syncing.Count);
+                }
+
+                syncing.Append(blocks[i], commits[i]);
+                Assert.Equal(blocks[i].Hash, syncing.Tip.Hash);
+            }
+
+            var syncedState = syncing.GetNextWorldState()!;
+            Assert.Equal(firstTipState, syncedState.Trie.Hash);
+            Assert.True(syncedState.HasAnyValidatorKeyRotation());
+            Assert.Equal(
+                _newKey.PublicKey,
+                Assert.Single(syncedState.GetValidatorSet().Validators).PublicKey);
+        }
+
+        [Fact]
+        public void RotationFailure_KeepsOldKey()
+        {
+            // The new key is already a validator of the chain (both keys are in the genesis
+            // validator set), so the rotation fails in every block of the window.  The failing
+            // policy action is reverted and the chain keeps going with the old key.
+            using var rotation = OverrideRotation();
+            var genesis = MakeGenesisBlock(_oldKey, _newKey);
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
+
+            BlockCommit? lastCommit = null;
+            FungibleAssetValue? operatorMeadAtF = null;
+            for (var i = 1L; i <= Activation + 2; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey, _newKey);
+                if (i == Activation)
+                {
+                    operatorMeadAtF = chain.GetNextWorldState()!
+                        .GetBalance(_oldKey.Address, Currencies.Mead);
+                }
+            }
+
+            var state = chain.GetNextWorldState()!;
+            Assert.False(state.HasAnyValidatorKeyRotation());
+            var operatorDelegatee = new ValidatorRepository(new World(state), new ActionContext())
+                .GetDelegatee(_oldKey.Address);
+            Assert.Equal(_oldKey.PublicKey, operatorDelegatee.PublicKey);
+            Assert.Equal(
+                new HashSet<PublicKey> { _oldKey.PublicKey, _newKey.PublicKey },
+                state.GetValidatorSet().Validators.Select(v => v.PublicKey).ToHashSet());
+            Assert.Equal(Currencies.Mead * 0, state.GetBalance(_recipient, Currencies.Mead));
+            Assert.True(operatorMeadAtF!.Value.Sign > 0);
+            Assert.True(state.GetBalance(_oldKey.Address, Currencies.Mead) > operatorMeadAtF.Value);
+        }
+
+        [Fact]
         public void EmptyTable_KeepsOldKey()
         {
             Assert.Empty(ConsensusKeyRotation.Entries);
-            var policy = new BlockPolicySource().GetPolicy(null!, null!, null!, null!);
             var genesis = MakeGenesisBlock(_oldKey);
-            using var store = new MemoryStore();
-            using var keyValueStore = new MemoryKeyValueStore();
-            using var stateStore = new TrieStateStore(keyValueStore);
-            var chain = BlockChain.Create(
-                policy,
-                new VolatileStagePolicy(),
-                store,
-                stateStore,
-                genesis,
-                new ActionEvaluator(
-                    policy.PolicyActionsRegistry, stateStore, new NCActionLoader()));
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
 
             BlockCommit? lastCommit = null;
             for (var i = 1L; i <= Activation + 2; i++)
             {
-                lastCommit = AppendBlock(chain, _oldKey, lastCommit);
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
             }
 
             var state = chain.GetNextWorldState()!;
@@ -184,23 +263,13 @@ namespace Lib9c.Tests.Policy
                 new ConsensusKeyRotation.Entry(
                     otherOperatorKey.PublicKey, new PrivateKey().PublicKey, _recipient, 1L),
             });
-            var policy = new BlockPolicySource().GetPolicy(null!, null!, null!, null!);
             var genesis = MakeGenesisBlock(_oldKey);
-            using var store = new MemoryStore();
-            using var keyValueStore = new MemoryKeyValueStore();
-            using var stateStore = new TrieStateStore(keyValueStore);
-            var chain = BlockChain.Create(
-                policy,
-                new VolatileStagePolicy(),
-                store,
-                stateStore,
-                genesis,
-                new ActionEvaluator(
-                    policy.PolicyActionsRegistry, stateStore, new NCActionLoader()));
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
             BlockCommit? lastCommit = null;
             for (var i = 1L; i <= 3; i++)
             {
-                lastCommit = AppendBlock(chain, _oldKey, lastCommit);
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
             }
 
             var tx = Transaction.Create(
@@ -212,44 +281,81 @@ namespace Lib9c.Tests.Policy
         }
 
         private static BlockCommit AppendBlock(
-            BlockChain chain, PrivateKey proposer, BlockCommit? lastCommit)
+            BlockChain chain, BlockCommit? lastCommit, params PrivateKey[] signers)
         {
-            var block = chain.ProposeBlock(proposer, lastCommit);
-            return Commit(chain, block, proposer);
+            var block = chain.ProposeBlock(signers[0], lastCommit);
+            return Commit(chain, block, signers);
         }
 
-        private static BlockCommit Commit(BlockChain chain, Block block, PrivateKey signer)
+        private static BlockCommit Commit(BlockChain chain, Block block, params PrivateKey[] signers)
         {
-            var validatorSet = chain.GetNextWorldState()!.GetValidatorSet();
-            var vote = new VoteMetadata(
-                block.Index,
-                0,
-                block.Hash,
-                DateTimeOffset.UtcNow,
-                signer.PublicKey,
-                validatorSet.GetValidator(signer.PublicKey).Power,
-                VoteFlag.PreCommit).Sign(signer);
-            var commit = new BlockCommit(
-                block.Index, 0, block.Hash, ImmutableArray.Create(vote));
+            var commit = MakeCommit(chain, block, signers);
             chain.Append(block, commit);
             return commit;
         }
 
-        private static Block MakeGenesisBlock(PrivateKey validatorKey)
+        private static BlockCommit MakeCommit(
+            BlockChain chain, Block block, params PrivateKey[] signers)
+        {
+            var validatorSet = chain.GetNextWorldState()!.GetValidatorSet();
+            var votes = signers
+                .Select(signer => new VoteMetadata(
+                    block.Index,
+                    0,
+                    block.Hash,
+                    DateTimeOffset.UtcNow,
+                    signer.PublicKey,
+                    validatorSet.GetValidator(signer.PublicKey).Power,
+                    VoteFlag.PreCommit).Sign(signer))
+                .ToImmutableArray();
+            return new BlockCommit(block.Index, 0, block.Hash, votes);
+        }
+
+        /// <summary>
+        /// Makes a block with the same content as <paramref name="honest"/> plus
+        /// <paramref name="tx"/>, signed by <paramref name="proposer"/>.
+        /// </summary>
+        private static Block Forge(Block honest, PrivateKey proposer, Transaction tx)
+        {
+            var transactions = honest.Transactions.Append(tx).OrderBy(t => t.Id).ToList();
+            var evidence = new List<EvidenceBase>();
+            var content = new BlockContent(
+                new BlockMetadata(
+                    protocolVersion: honest.ProtocolVersion,
+                    index: honest.Index,
+                    timestamp: honest.Timestamp,
+                    miner: proposer.Address,
+                    publicKey: proposer.PublicKey,
+                    previousHash: honest.PreviousHash,
+                    txHash: BlockContent.DeriveTxHash(transactions),
+                    lastCommit: honest.LastCommit,
+                    evidenceHash: BlockContent.DeriveEvidenceHash(evidence)),
+                transactions,
+                evidence);
+            return content.Propose().Sign(proposer, honest.StateRootHash);
+        }
+
+        private static Block MakeGenesisBlock(params PrivateKey[] validatorKeys)
         {
             var nonce = new byte[] { 0x00, 0x01, 0x02, 0x03 };
             var (_, pendingActivation) = ActivationKey.Create(new PrivateKey(), nonce);
             return BlockHelper.ProposeGenesisBlock(
-                new ValidatorSet(new List<Validator>
-                {
-                    new (validatorKey.PublicKey, 10_000_000_000_000_000_000),
-                }),
+                new ValidatorSet(validatorKeys
+                    .Select(key => new Validator(key.PublicKey, 10_000_000_000_000_000_000))
+                    .ToList()),
                 TableSheetsImporter.ImportSheets(),
                 new GoldDistribution[0],
                 new[] { pendingActivation },
-                minerPrivateKey: validatorKey,
-                signerPrivateKey: validatorKey);
+                minerPrivateKey: validatorKeys[0],
+                signerPrivateKey: validatorKeys[0]);
         }
+
+        private IDisposable OverrideRotation()
+            => ConsensusKeyRotation.OverrideEntriesForTesting(new[]
+            {
+                new ConsensusKeyRotation.Entry(
+                    _oldKey.PublicKey, _newKey.PublicKey, _recipient, Activation),
+            });
 
         private Transaction MakeOperatorTransaction(BlockChain chain, Block genesis)
             => Transaction.Create(
@@ -257,5 +363,35 @@ namespace Lib9c.Tests.Policy
                 _oldKey,
                 genesis.Hash,
                 Array.Empty<IValue>());
+
+        private sealed class TestChain : IDisposable
+        {
+            private readonly MemoryStore _store = new MemoryStore();
+            private readonly MemoryKeyValueStore _keyValueStore = new MemoryKeyValueStore();
+            private readonly TrieStateStore _stateStore;
+
+            public TestChain(Block genesis)
+            {
+                _stateStore = new TrieStateStore(_keyValueStore);
+                var policy = new BlockPolicySource().GetPolicy(null!, null!, null!, null!);
+                Chain = BlockChain.Create(
+                    policy,
+                    new VolatileStagePolicy(),
+                    _store,
+                    _stateStore,
+                    genesis,
+                    new ActionEvaluator(
+                        policy.PolicyActionsRegistry, _stateStore, new NCActionLoader()));
+            }
+
+            public BlockChain Chain { get; }
+
+            public void Dispose()
+            {
+                _stateStore.Dispose();
+                (_keyValueStore as IDisposable)?.Dispose();
+                (_store as IDisposable)?.Dispose();
+            }
+        }
     }
 }
