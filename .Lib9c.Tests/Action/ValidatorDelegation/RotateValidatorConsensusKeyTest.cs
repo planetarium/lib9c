@@ -1,0 +1,667 @@
+#nullable enable
+namespace Lib9c.Tests.Action.ValidatorDelegation;
+
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Bencodex.Types;
+using Libplanet.Action.State;
+using Libplanet.Crypto;
+using Libplanet.Types.Assets;
+using Libplanet.Types.Blocks;
+using Libplanet.Types.Consensus;
+using Libplanet.Types.Evidence;
+using Nekoyume;
+using Nekoyume.Action;
+using Nekoyume.Action.Guild.Migration;
+using Nekoyume.Action.ValidatorDelegation;
+using Nekoyume.Model.Guild;
+using Nekoyume.Module;
+using Nekoyume.Module.Guild;
+using Nekoyume.Module.ValidatorDelegation;
+using Nekoyume.ValidatorDelegation;
+using Xunit;
+
+public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
+{
+    private static readonly FungibleAssetValue ValidatorGold = DelegationCurrency * 100;
+
+    private readonly PrivateKey _oldKey = new PrivateKey();
+    private readonly PrivateKey _newKey = new PrivateKey();
+    private readonly Address _recipient = new PrivateKey().Address;
+
+    private Address Operator => _oldKey.Address;
+
+    [Fact]
+    public void Serialization()
+    {
+        var action = new RotateValidatorConsensusKey();
+        Assert.Equal(Null.Value, action.PlainValue);
+        new RotateValidatorConsensusKey().LoadPlainValue(action.PlainValue);
+    }
+
+    [Fact]
+    public void Execute_EmptyTable_ReturnsSameWorld()
+    {
+        var world = EnsureValidator(World, out var height);
+        Assert.Empty(ConsensusKeyRotation.Entries);
+
+        var result = ExecuteRotate(world, height + 100);
+
+        Assert.Same(world, result);
+    }
+
+    [Fact]
+    public void Execute_BeforeActivation_ReturnsSameWorld()
+    {
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 10;
+        using var rotation = Override(activation);
+
+        var result = ExecuteRotate(world, activation - 1);
+
+        Assert.Same(world, result);
+        Assert.False(result.HasAnyValidatorKeyRotation());
+    }
+
+    [Fact]
+    public void Execute_WithoutDelegationMigration_ReturnsSameWorld()
+    {
+        var world = new World(Libplanet.Mocks.MockUtil.MockModernWorldState);
+        using var rotation = Override(1L);
+
+        var result = ExecuteRotate(world, 10L);
+
+        Assert.Same(world, result);
+    }
+
+    [Fact]
+    public void Execute_RotatesKeyAndRedirectsRewards()
+    {
+        // Given: a validator with a changed commission, accumulated self rewards and balances.
+        var world = EnsureValidator(World, out var height);
+        world = EnsureCommissionChangedValidator(world, _oldKey, 15, ref height);
+        world = EnsureRewardAllocatedValidator(
+            world, _oldKey, Mead * 1000, NCG * 1000, ref height);
+        var mintContext = new ActionContext { PreviousState = world, BlockIndex = height };
+        world = world
+            .MintAsset(mintContext, Operator, NCG * 7)
+            .MintAsset(mintContext, Operator, Mead * 11)
+            .MintAsset(mintContext, Operator, GuildGold * 13);
+
+        var before = new ValidatorRepository(world, new ActionContext());
+        var delegateeBefore = before.GetDelegatee(Operator);
+        var powerBefore = delegateeBefore.Power;
+        var validatorDistributionPool = delegateeBefore.DistributionPoolAddress();
+        var guildDistributionPool = new GuildRepository(world, new ActionContext())
+            .GetDelegatee(Operator).DistributionPoolAddress();
+        var currencies = new[] { NCG, Mead, GuildGold };
+        var operatorBefore = currencies.ToDictionary(c => c, c => world.GetBalance(Operator, c));
+        var poolsBefore = currencies.ToDictionary(
+            c => c,
+            c => world.GetBalance(validatorDistributionPool, c)
+                + world.GetBalance(guildDistributionPool, c));
+        Assert.Equal(15, delegateeBefore.CommissionPercentage);
+
+        // When
+        var activation = height + 1;
+        using var rotation = Override(activation);
+        var result = ExecuteRotate(world, activation);
+
+        // Then: consensus key replaced, operator and power kept.
+        var repository = new ValidatorRepository(result, new ActionContext());
+        var delegatee = repository.GetDelegatee(Operator);
+        Assert.Equal(_newKey.PublicKey, delegatee.PublicKey);
+        Assert.Equal(Operator, delegatee.Address);
+        Assert.Equal(powerBefore, delegatee.Power);
+        Assert.Equal(ValidatorDelegatee.DefaultCommissionPercentage, delegatee.CommissionPercentage);
+        Assert.Equal(activation, delegatee.CommissionPercentageLastUpdateHeight);
+        Assert.False(delegatee.Jailed);
+        Assert.False(delegatee.Tombstoned);
+        Assert.Equal(delegateeBefore.IsActive, delegatee.IsActive);
+        Assert.Throws<FailedLoadStateException>(
+            () => repository.GetDelegatee(_newKey.Address));
+
+        var validatorList = repository.GetValidatorList();
+        var listed = Assert.Single(validatorList.Validators);
+        Assert.Equal(new Validator(_newKey.PublicKey, powerBefore), listed);
+
+        var validatorSet = result.GetValidatorSet();
+        var setValidator = Assert.Single(validatorSet.Validators);
+        Assert.Equal(new Validator(_newKey.PublicKey, powerBefore), setValidator);
+
+        // Rotation state.
+        Assert.True(result.HasAnyValidatorKeyRotation());
+        Assert.Equal(Operator, result.ResolveValidatorOperator(_newKey.Address));
+        Assert.Equal(Operator, result.ResolveValidatorOperator(Operator));
+        Assert.Equal(_recipient, result.GetValidatorRewardRecipient(Operator));
+        Assert.True(result.IsRevokedValidatorOperator(Operator));
+        Assert.False(result.IsRevokedValidatorOperator(_newKey.Address));
+        Assert.True(result.TryGetValidatorKeyRotationRecord(Operator, out var record));
+        Assert.Equal(
+            new ValidatorKeyRotationRecord(_newKey.PublicKey, _recipient, true, activation),
+            record);
+
+        // Delegator reward addresses.
+        Assert.Equal(_recipient, repository.GetDelegator(Operator).RewardAddress);
+        var guildRepository = new GuildRepository(result, new ActionContext());
+        Assert.Equal(_recipient, guildRepository.GetDelegator(Operator).RewardAddress);
+
+        // Balances: the operator is emptied, the recipient gets the balances and the claimed
+        // self rewards.
+        foreach (var currency in currencies)
+        {
+            Assert.Equal(currency * 0, result.GetBalance(Operator, currency));
+            var poolsAfter = result.GetBalance(validatorDistributionPool, currency)
+                + result.GetBalance(guildDistributionPool, currency);
+            var claimed = poolsBefore[currency] - poolsAfter;
+            Assert.True(claimed.Sign >= 0);
+            Assert.Equal(
+                operatorBefore[currency] + claimed,
+                result.GetBalance(_recipient, currency));
+        }
+
+        Assert.True(
+            (poolsBefore[Mead] - result.GetBalance(validatorDistributionPool, Mead)
+                - result.GetBalance(guildDistributionPool, Mead)).Sign > 0,
+            "Self delegation rewards (Mead) must be claimed to the recipient.");
+    }
+
+    [Fact]
+    public void Execute_Twice_DoesNothing()
+    {
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 1;
+        using var rotation = Override(activation);
+        world = ExecuteRotate(world, activation);
+
+        var again = ExecuteRotate(world, activation + 1);
+
+        Assert.Same(world, again);
+    }
+
+    [Fact]
+    public void Execute_TombstonedByOldKey_IsRestored()
+    {
+        var world = EnsureValidator(World, out var height);
+        world = EnsureTombstonedValidator(world, _oldKey, height++);
+        var tombstoned = new ValidatorRepository(world, new ActionContext())
+            .GetDelegatee(Operator);
+        Assert.True(tombstoned.Tombstoned);
+        Assert.Empty(new ValidatorRepository(world, new ActionContext())
+            .GetValidatorList().Validators);
+
+        var activation = height;
+        using var rotation = Override(activation);
+        var result = ExecuteRotate(world, activation);
+
+        var repository = new ValidatorRepository(result, new ActionContext());
+        var delegatee = repository.GetDelegatee(Operator);
+        Assert.False(delegatee.Jailed);
+        Assert.False(delegatee.Tombstoned);
+        Assert.Equal(-1L, delegatee.JailedUntil);
+        var guildDelegatee = new GuildRepository(result, new ActionContext())
+            .GetDelegatee(Operator);
+        Assert.False(guildDelegatee.Jailed);
+        Assert.False(guildDelegatee.Tombstoned);
+        var listed = Assert.Single(repository.GetValidatorList().Validators);
+        Assert.Equal(_newKey.PublicKey, listed.PublicKey);
+        Assert.Equal(_newKey.PublicKey, Assert.Single(result.GetValidatorSet().Validators).PublicKey);
+
+        // A user can delegate to the validator again (it is not tombstoned anymore).
+        var member = new PrivateKey();
+        var master = new PrivateKey();
+        result = EnsureToMintAsset(result, master, DelegationCurrency * 10, activation + 1);
+        result = EnsureMakeGuild(result, master.Address, Operator, activation + 1, 0);
+        result = EnsureToMintAsset(result, member, DelegationCurrency * 10, activation + 1);
+        result = EnsureJoinGuild(result, member.Address, master.Address, Operator, activation + 1);
+    }
+
+    [Fact]
+    public void Execute_KeepsOtherValidators()
+    {
+        var other = new PrivateKey();
+        var world = EnsureValidator(World, out var height);
+        world = EnsureToMintAsset(world, other, ValidatorGold, height);
+        world = EnsurePromotedValidator(world, other, ValidatorGold, height);
+        world = world.SetValidatorSet(new ValidatorSet(new List<Validator>
+        {
+            new (_oldKey.PublicKey, ValidatorGold.RawValue),
+            new (other.PublicKey, ValidatorGold.RawValue),
+        }));
+
+        var activation = height + 1;
+        using var rotation = Override(activation);
+        var result = ExecuteRotate(world, activation);
+        result = ExecuteUpdateValidators(result, activation);
+
+        var keys = result.GetValidatorSet().Validators.Select(v => v.PublicKey).ToHashSet();
+        Assert.Equal(new HashSet<PublicKey> { _newKey.PublicKey, other.PublicKey }, keys);
+        Assert.Equal(
+            ValidatorGold.RawValue,
+            result.GetValidatorSet().GetValidator(_newKey.PublicKey).Power);
+    }
+
+    [Fact]
+    public void UpdateValidators_AfterRotation_KeepsNewKey()
+    {
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 1;
+        using var rotation = Override(activation);
+        world = ExecuteRotate(world, activation);
+        var isActive = new ValidatorRepository(world, new ActionContext())
+            .GetDelegatee(Operator).IsActive;
+
+        var result = ExecuteUpdateValidators(world, activation);
+
+        var validator = Assert.Single(result.GetValidatorSet().Validators);
+        Assert.Equal(_newKey.PublicKey, validator.PublicKey);
+        Assert.Equal(
+            isActive,
+            new ValidatorRepository(result, new ActionContext()).GetDelegatee(Operator).IsActive);
+    }
+
+    [Fact]
+    public void Rewards_AtAndAfterActivation_GoToRecipient()
+    {
+        // Given: a validator with a guild and a guild member, as on the mainnet.
+        var world = EnsureValidator(World, out var height);
+        var master = new PrivateKey();
+        var member = new PrivateKey();
+        world = EnsureToMintAsset(world, master, DelegationCurrency * 30, height);
+        world = EnsureMakeGuild(world, master.Address, Operator, height, 0);
+        world = EnsureToMintAsset(world, member, DelegationCurrency * 70, height);
+        world = EnsureJoinGuild(world, member.Address, master.Address, Operator, height);
+        height++;
+        world = EnsureProposer(world, _oldKey, height);
+        var activation = height + 1;
+
+        // Baseline: no rotation, the old key keeps signing.
+        var baseline = world;
+        var baselineDeltas = new List<BlockDelta>();
+        for (var i = 0; i < 3; i++)
+        {
+            baseline = RunBlock(
+                baseline, activation + i, _oldKey, _oldKey.Address, Operator, out var delta);
+            baselineDeltas.Add(delta);
+        }
+
+        // Rotated: the old key signs up to F, the new key from F + 1.
+        using var rotation = Override(activation);
+        var rotated = world;
+        var rotatedDeltas = new List<BlockDelta>();
+        var voters = new[] { _oldKey, _oldKey, _newKey };
+        var miners = new[] { _oldKey.Address, _newKey.Address, _newKey.Address };
+        for (var i = 0; i < 3; i++)
+        {
+            rotated = RunBlock(
+                rotated, activation + i, voters[i], miners[i], _recipient, out var delta);
+            rotatedDeltas.Add(delta);
+            foreach (var currency in new[] { NCG, Mead, GuildGold })
+            {
+                Assert.Equal(currency * 0, rotated.GetBalance(Operator, currency));
+            }
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            var expected = baselineDeltas[i];
+            var actual = rotatedDeltas[i];
+
+            // The recipient receives exactly what the operator would have received:
+            // the NCG validator share, the Mead commission and the Mead proposer reward.
+            Assert.Equal(expected.Recipient, actual.Recipient);
+            Assert.True(actual.Recipient[Mead].Sign > 0);
+            Assert.True(actual.Recipient[NCG].Sign > 0);
+            Assert.Equal(GuildGold * 0, actual.Operator[GuildGold]);
+            Assert.Equal(NCG * 0, actual.Operator[NCG]);
+            Assert.Equal(Mead * 0, actual.Operator[Mead]);
+
+            // The community pool and the validator / guild reward pools get the same amounts.
+            Assert.Equal(expected.CommunityPool, actual.CommunityPool);
+            Assert.Equal(expected.ValidatorPool, actual.ValidatorPool);
+            Assert.Equal(expected.GuildPool, actual.GuildPool);
+            Assert.True(actual.GuildPool[NCG].Sign > 0);
+        }
+
+        // The guild member can still claim its rewards.
+        var claimContext = new ActionContext
+        {
+            PreviousState = rotated,
+            BlockIndex = activation + 3,
+            Signer = member.Address,
+        };
+        var claimed = new Nekoyume.Action.Guild.ClaimReward().Execute(claimContext);
+        Assert.True(claimed.GetBalance(member.Address, NCG).Sign > 0);
+    }
+
+    [Fact]
+    public void SlashValidator_IgnoresOldKeyInfractions()
+    {
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 1;
+        using var rotation = Override(activation);
+        world = ExecuteRotate(world, activation);
+
+        // An evidence made with the revoked key does not tombstone the operator.
+        var oldEvidence = CreateDuplicateVoteEvidence(_oldKey, activation);
+        var afterOld = ExecuteSlash(world, activation + 1, oldEvidence, CreateLastCommit(_newKey, activation));
+        Assert.False(new ValidatorRepository(afterOld, new ActionContext())
+            .GetDelegatee(Operator).Tombstoned);
+
+        // Null votes of the revoked key do not jail the operator either.
+        var abstained = world;
+        for (var i = 0L; i <= AbstainHistory.MaxAbstainAllowance + 1; i++)
+        {
+            var nullVote = CreateNullVote(_oldKey, activation + i);
+            var commit = new BlockCommit(
+                activation + i, 0, nullVote.BlockHash, ImmutableArray.Create(nullVote));
+            abstained = ExecuteSlash(abstained, activation + i + 1, null, commit);
+        }
+
+        Assert.False(new ValidatorRepository(abstained, new ActionContext())
+            .GetDelegatee(Operator).Jailed);
+
+        // An evidence made with the new key is resolved to the operator.
+        var newEvidence = CreateDuplicateVoteEvidence(_newKey, activation);
+        var afterNew = ExecuteSlash(world, activation + 1, newEvidence, CreateLastCommit(_newKey, activation));
+        Assert.True(new ValidatorRepository(afterNew, new ActionContext())
+            .GetDelegatee(Operator).Tombstoned);
+    }
+
+    [Fact]
+    public void OperatorActions_SignedByRotatedAddresses_Throw()
+    {
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 1;
+        using var rotation = Override(activation);
+        world = ExecuteRotate(world, activation);
+        var blockIndex = activation + 200;
+
+        foreach (var signer in new[] { Operator, _newKey.Address })
+        {
+            var actions = new ActionBase[]
+            {
+                new DelegateValidator(DelegationCurrency * 1),
+                new UndelegateValidator(1),
+                new SetValidatorCommission(11),
+                new UnjailValidator(),
+                new ClaimValidatorRewardSelf(),
+            };
+            foreach (var action in actions)
+            {
+                var context = new ActionContext
+                {
+                    PreviousState = world,
+                    BlockIndex = blockIndex,
+                    Signer = signer,
+                };
+                var e = Assert.Throws<InvalidOperationException>(() => action.Execute(context));
+                Assert.Contains("rotated validator address", e.Message);
+            }
+        }
+
+        var promote = new PromoteValidator(_newKey.PublicKey, DelegationCurrency * 10);
+        var promoteContext = new ActionContext
+        {
+            PreviousState = EnsureToMintAsset(world, _newKey, DelegationCurrency * 10, blockIndex),
+            BlockIndex = blockIndex,
+            Signer = _newKey.Address,
+        };
+        var pe = Assert.Throws<InvalidOperationException>(
+            () => promote.ExecutePublic(promoteContext));
+        Assert.Contains("rotated validator address", pe.Message);
+
+        var repository = new ValidatorRepository(world, new ActionContext { BlockIndex = blockIndex });
+        var ce = Assert.Throws<InvalidOperationException>(
+            () => repository.CreateDelegatee(_newKey.PublicKey, 10));
+        Assert.Contains("rotation", ce.Message);
+    }
+
+    [Fact]
+    public void OperatorActions_BeforeRotation_StillWork()
+    {
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 1000;
+        using var rotation = Override(activation);
+        var context = new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = height,
+            Signer = Operator,
+        };
+
+        var result = new ClaimValidatorRewardSelf().Execute(context);
+
+        Assert.NotNull(result);
+    }
+
+    [Fact]
+    public void MigratePlanetariumValidator_AfterRotation_Throws()
+    {
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 1;
+        using var rotation = Override(activation);
+        world = ExecuteRotate(world, activation);
+
+        var context = new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = activation + 1,
+            Signer = new PrivateKey().Address,
+        };
+        var e = Assert.Throws<InvalidOperationException>(
+            () => new MigratePlanetariumValidator().Execute(context));
+        Assert.Contains("consensus key rotation", e.Message);
+    }
+
+    [Fact]
+    public void MigratePlanetariumValidator_BeforeRotation_KeepsBehavior()
+    {
+        var world = EnsureValidator(World, out var height);
+        var context = new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = height,
+            Signer = new PrivateKey().Address,
+        };
+
+        // Without the planetarium guild it fails as before (not because of the rotation).
+        var e = Assert.Throws<InvalidOperationException>(
+            () => new MigratePlanetariumValidator().Execute(context));
+        Assert.DoesNotContain("consensus key rotation", e.Message);
+    }
+
+    [Fact]
+    public void Validate_RejectsInconsistentEntries()
+    {
+        var recipient = new PrivateKey().Address;
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _oldKey.PublicKey, recipient, 1),
+        }));
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, _oldKey.Address, 1),
+        }));
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, _newKey.Address, 1),
+        }));
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, recipient, 0),
+        }));
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(_newKey.PublicKey, new PrivateKey().PublicKey, recipient, 1),
+        }));
+    }
+
+    [Fact]
+    public void DefaultEntries_AreConsistent()
+    {
+        ConsensusKeyRotation.Validate(ConsensusKeyRotation.Entries.ToArray());
+    }
+
+    [Fact]
+    public void Entry_FromHex()
+    {
+        var entry = ConsensusKeyRotation.Entry.FromHex(
+            _oldKey.PublicKey.ToHex(true),
+            _newKey.PublicKey.ToHex(true),
+            _recipient.ToHex(),
+            123L);
+
+        Assert.Equal(_oldKey.PublicKey, entry.OldPublicKey);
+        Assert.Equal(_newKey.PublicKey, entry.NewPublicKey);
+        Assert.Equal(_recipient, entry.RewardRecipient);
+        Assert.Equal(123L, entry.ActivationHeight);
+        Assert.Equal(_oldKey.Address, entry.Operator);
+        Assert.Equal(_newKey.Address, entry.NewConsensusAddress);
+    }
+
+    private static IWorld ExecuteRotate(IWorld world, long blockIndex)
+        => new RotateValidatorConsensusKey().Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = blockIndex,
+            IsPolicyAction = true,
+        });
+
+    private static IWorld ExecuteUpdateValidators(IWorld world, long blockIndex)
+        => new UpdateValidators().Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = blockIndex,
+            IsPolicyAction = true,
+        });
+
+    private static IWorld ExecuteSlash(
+        IWorld world, long blockIndex, EvidenceBase? evidence, BlockCommit lastCommit)
+        => new SlashValidator().Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = blockIndex,
+            LastCommit = lastCommit,
+            Evidence = evidence is null
+                ? new List<EvidenceBase>()
+                : new List<EvidenceBase> { evidence },
+            IsPolicyAction = true,
+        });
+
+    private static Dictionary<Currency, FungibleAssetValue> Balances(
+        IWorld world, Address address)
+        => new[] { NCG, Mead, GuildGold }.ToDictionary(c => c, c => world.GetBalance(address, c));
+
+    private static Dictionary<Currency, FungibleAssetValue> Diff(
+        Dictionary<Currency, FungibleAssetValue> after,
+        Dictionary<Currency, FungibleAssetValue> before)
+        => after.ToDictionary(p => p.Key, p => p.Value - before[p.Key]);
+
+    private IDisposable Override(long activationHeight)
+        => ConsensusKeyRotation.OverrideEntriesForTesting(new[]
+        {
+            new ConsensusKeyRotation.Entry(
+                _oldKey.PublicKey, _newKey.PublicKey, _recipient, activationHeight),
+        });
+
+    private IWorld EnsureValidator(IWorld world, out long height)
+    {
+        height = 1L;
+        world = EnsureToMintAsset(world, _oldKey, ValidatorGold, height++);
+        world = EnsurePromotedValidator(world, _oldKey, ValidatorGold, height++);
+
+        // As on the mainnet, the validator is in the consensus set while its delegatee is
+        // inactive.
+        return world.SetValidatorSet(new ValidatorSet(new List<Validator>
+        {
+            new (_oldKey.PublicKey, ValidatorGold.RawValue),
+        }));
+    }
+
+    /// <summary>
+    /// Runs the validator related policy actions of a block in the plugin order and returns
+    /// the balance changes made by the reward allocation actions.
+    /// </summary>
+    private IWorld RunBlock(
+        IWorld world,
+        long blockIndex,
+        PrivateKey lastCommitSigner,
+        Address miner,
+        Address recipient,
+        out BlockDelta delta)
+    {
+        var lastCommit = CreateLastCommit(lastCommitSigner, blockIndex - 1);
+        IWorld Run(IWorld w, Libplanet.Action.IAction action) => action.Execute(new ActionContext
+        {
+            PreviousState = w,
+            BlockIndex = blockIndex,
+            LastCommit = lastCommit,
+            Miner = miner,
+            Signer = miner,
+            IsPolicyAction = true,
+        });
+
+        // Begin block.
+        world = Run(world, new RotateValidatorConsensusKey());
+        var mintContext = new ActionContext { PreviousState = world, BlockIndex = blockIndex };
+        world = world
+            .MintAsset(mintContext, Addresses.RewardPool, Mead * 100)
+            .MintAsset(mintContext, Addresses.RewardPool, NCG * 100);
+
+        var validatorDistribution = new ValidatorRepository(world, new ActionContext())
+            .GetDelegatee(Operator).DistributionPoolAddress();
+        var guildDistribution = new GuildRepository(world, new ActionContext())
+            .GetDelegatee(Operator).DistributionPoolAddress();
+        var recipientBefore = Balances(world, recipient);
+        var operatorBefore = Balances(world, Operator);
+        var communityBefore = Balances(world, Addresses.CommunityPool);
+        var validatorPoolBefore = Balances(world, validatorDistribution);
+        var guildPoolBefore = Balances(world, guildDistribution);
+
+        world = Run(world, new AllocateGuildReward());
+        world = Run(world, new AllocateReward());
+
+        delta = new BlockDelta(
+            Diff(Balances(world, recipient), recipientBefore),
+            Diff(Balances(world, Operator), operatorBefore),
+            Diff(Balances(world, Addresses.CommunityPool), communityBefore),
+            Diff(Balances(world, validatorDistribution), validatorPoolBefore),
+            Diff(Balances(world, guildDistribution), guildPoolBefore));
+
+        // End block.
+        world = Run(world, new UpdateValidators());
+        world = Run(world, new RecordProposer());
+        return world;
+    }
+
+    private sealed class BlockDelta
+    {
+        public BlockDelta(
+            Dictionary<Currency, FungibleAssetValue> recipient,
+            Dictionary<Currency, FungibleAssetValue> @operator,
+            Dictionary<Currency, FungibleAssetValue> communityPool,
+            Dictionary<Currency, FungibleAssetValue> validatorPool,
+            Dictionary<Currency, FungibleAssetValue> guildPool)
+        {
+            Recipient = recipient;
+            Operator = @operator;
+            CommunityPool = communityPool;
+            ValidatorPool = validatorPool;
+            GuildPool = guildPool;
+        }
+
+        public Dictionary<Currency, FungibleAssetValue> Recipient { get; }
+
+        public Dictionary<Currency, FungibleAssetValue> Operator { get; }
+
+        public Dictionary<Currency, FungibleAssetValue> CommunityPool { get; }
+
+        public Dictionary<Currency, FungibleAssetValue> ValidatorPool { get; }
+
+        public Dictionary<Currency, FungibleAssetValue> GuildPool { get; }
+    }
+}

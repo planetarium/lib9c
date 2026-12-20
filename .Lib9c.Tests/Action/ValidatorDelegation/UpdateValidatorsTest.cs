@@ -97,4 +97,42 @@ public class UpdateValidatorsTest : ValidatorDelegationTestBase
         Assert.Contains(expectedValidators, v => v.PublicKey == validatorKeys[0].PublicKey);
         Assert.DoesNotContain(actualValidators, v => v.PublicKey == validatorKeys[0].PublicKey);
     }
+
+    [Fact]
+    public void Execute_EmptyActiveSet_DoesNotWriteEmptyValidatorSet()
+    {
+        // Given: an active validator that is the only one in the set.
+        var world = World;
+        var validatorKey = new PrivateKey();
+        var validatorGold = DelegationCurrency * 100;
+        var height = 1L;
+        world = EnsureToMintAsset(world, validatorKey, validatorGold, height++);
+        world = EnsurePromotedValidator(world, validatorKey, validatorGold, height++);
+        world = new UpdateValidators().Execute(new ActionContext
+        {
+            BlockIndex = height++,
+            PreviousState = world,
+            Signer = AdminKey.Address,
+        });
+        Assert.True(new ValidatorRepository(world, new ActionContext())
+            .GetDelegatee(validatorKey.Address).IsActive);
+        Assert.Single(world.GetValidatorSet().Validators);
+
+        // When: the validator leaves the list (the active set becomes empty).
+        world = EnsureTombstonedValidator(world, validatorKey, height++);
+        Assert.Empty(new ValidatorRepository(world, new ActionContext())
+            .GetValidatorList().ActiveSet());
+        var result = new UpdateValidators().Execute(new ActionContext
+        {
+            BlockIndex = height,
+            PreviousState = world,
+            Signer = AdminKey.Address,
+        });
+
+        // Then: nothing is written, so the chain keeps its validator set.
+        Assert.Same(world, result);
+        Assert.Equal(
+            validatorKey.PublicKey,
+            Assert.Single(result.GetValidatorSet().Validators).PublicKey);
+    }
 }
