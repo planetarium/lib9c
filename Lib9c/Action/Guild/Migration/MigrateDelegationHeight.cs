@@ -65,19 +65,6 @@ namespace Nekoyume.Action.Guild.Migration
                 throw new PermissionDeniedException(adminState, context.Signer);
             }
 
-            // The consensus key rotation hard fork: an admin key seized before the protected
-            // range could set a height far ahead and stop the reward allocation
-            // (AllocateReward, AllocateGuildReward), and the rotation does not write the height
-            // back.  Refused while (and after) the hard fork is in effect, as PromoteValidator
-            // and ValidatorSetOperate are.  With neither the table nor the rotation summary,
-            // nothing changes.
-            if (Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsInEffect(world))
-            {
-                throw new InvalidOperationException(
-                    "The delegation migration height cannot be changed during the consensus key "
-                    + "rotation hard fork.");
-            }
-
             return world.SetDelegationMigrationHeight(Height);
         }
     }
