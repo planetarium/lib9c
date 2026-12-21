@@ -1,10 +1,12 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Bencodex.Types;
 using Lib9c;
 using Libplanet.Action;
 using Libplanet.Action.State;
+using Libplanet.Types.Assets;
 using Libplanet.Types.Consensus;
 using Nekoyume.Action.Guild.Migration.LegacyModels;
 using Nekoyume.Model.Guild;
@@ -65,10 +67,10 @@ namespace Nekoyume.Action.ValidatorDelegation
                 return world;
             }
 
-            if (world.GetDelegationMigrationHeight() is null)
-            {
-                return world;
-            }
+            // The delegation migration height is not checked: it is an ordinary state that the
+            // leaked patch operator key could remove before F to make the rotation skip.  A
+            // chain without the delegation has no delegatee, so the rotation fails there and
+            // changes nothing.
 
             foreach (var entry in entries)
             {
@@ -206,13 +208,17 @@ namespace Nekoyume.Action.ValidatorDelegation
                 world = world.SetValidatorSet(new ValidatorSet(validators));
             }
 
-            // 7. Sweep the operator's balances to the reward recipient.
-            var currencies = new[]
+            // 7. Sweep the operator's balances to the reward recipient.  This part is optional:
+            //    the steps above are what the chain needs to go on with the new key, and they
+            //    must not be undone because of a state this step reads that the leaked patch
+            //    operator key could have broken (the gold currency state is an ordinary legacy
+            //    state).  A currency that cannot be read is skipped.
+            var currencies = new List<Currency> { Currencies.Mead, Currencies.GuildGold };
+            if (TryGetGoldCurrency(world) is { } gold)
             {
-                world.GetGoldCurrency(),
-                Currencies.Mead,
-                Currencies.GuildGold,
-            };
+                currencies.Insert(0, gold);
+            }
+
             foreach (var currency in currencies)
             {
                 var balance = world.GetBalance(operatorAddress, currency);
@@ -223,6 +229,18 @@ namespace Nekoyume.Action.ValidatorDelegation
             }
 
             return world;
+        }
+
+        private static Currency? TryGetGoldCurrency(IWorld world)
+        {
+            try
+            {
+                return world.GetGoldCurrency();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
     }
 }

@@ -70,14 +70,15 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     }
 
     [Fact]
-    public void Execute_WithoutDelegationMigration_ReturnsSameWorld()
+    public void Execute_WithoutDelegation_Throws()
     {
+        // The migration height is no longer checked (a leaked key could remove it to make the
+        // rotation skip).  A chain without the delegation has no delegatee, so the rotation
+        // throws and the action evaluator reverts it: nothing changes.
         var world = new World(Libplanet.Mocks.MockUtil.MockModernWorldState);
         using var rotation = Override(1L);
 
-        var result = ExecuteRotate(world, 10L);
-
-        Assert.Same(world, result);
+        Assert.ThrowsAny<Exception>(() => ExecuteRotate(world, 10L));
     }
 
     [Fact]
@@ -1072,9 +1073,9 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
                 .SetState(Operator, forgedRecord.Bencoded)
                 .SetState(_newKey.Address, attacker.Bencoded)
                 .SetState(_recipient, List.Empty));
-        Assert.Equal(attacker, world.GetValidatorRewardRecipient(Operator));
         var activation = height + 1;
         using var rotation = Override(activation);
+        Assert.Equal(attacker, world.GetValidatorRewardRecipient(Operator));
 
         var result = ExecuteRotate(world, activation);
 
