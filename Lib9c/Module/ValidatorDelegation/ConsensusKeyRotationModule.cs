@@ -86,8 +86,17 @@ namespace Nekoyume.Module.ValidatorDelegation
                 .GetState(operatorAddress);
             if (value is List list)
             {
-                record = new ValidatorKeyRotationRecord(list);
-                return true;
+                // A malformed value (e.g. written by a leaked key before the rotation) reads as
+                // no record instead of failing every reward allocation.
+                try
+                {
+                    record = new ValidatorKeyRotationRecord(list);
+                    return true;
+                }
+                catch (Exception)
+                {
+                    // Fall through.
+                }
             }
 
             record = null!;
@@ -170,49 +179,21 @@ namespace Nekoyume.Module.ValidatorDelegation
         }
 
         /// <summary>
-        /// Records a rotation: the alias from the new consensus address to the operator,
-        /// the record of the operator, and the rotation count.
-        /// <para>
-        /// A later rotation of an operator that has already been rotated replaces its record
-        /// (the record must hold the entry's old public key as its new public key) and adds
-        /// the alias of the new consensus address; the alias of the previous key stays.  The
-        /// operator stays revoked.
-        /// </para>
+        /// Records a rotation: the alias from the new consensus address to the operator, the
+        /// record of the operator, and the rotation count.  A later rotation of an operator
+        /// replaces its record and adds the alias of its new consensus address; the alias of
+        /// the previous key stays, so its last commit is still resolved.
         /// </summary>
         /// <param name="world">The world.</param>
         /// <param name="entry">The rotation entry.</param>
         /// <param name="height">The height of the block that executes the rotation.</param>
         /// <returns>The world with the rotation recorded.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the new consensus address or
-        /// the reward recipient already appears in the rotation state, or when the operator
-        /// appears in it other than as the record of the previous rotation of the entry.
-        /// </exception>
         public static IWorld SetValidatorKeyRotation(
             this IWorld world, ConsensusKeyRotation.Entry entry, long height)
         {
-            if (world.IsValidatorKeyRotationAddress(entry.NewConsensusAddress)
-                || world.IsValidatorKeyRotationAddress(entry.RewardRecipient))
-            {
-                throw new InvalidOperationException(
-                    "The rotation state already has the new consensus address or the reward " +
-                    "recipient.");
-            }
-
-            if (world.TryGetValidatorKeyRotationRecord(entry.Operator, out var previous))
-            {
-                if (!previous.NewPublicKey.Equals(entry.OldPublicKey))
-                {
-                    throw new InvalidOperationException(
-                        "The operator has been rotated to a key other than the entry's old " +
-                        "public key.");
-                }
-            }
-            else if (world.IsValidatorKeyRotationAddress(entry.Operator))
-            {
-                throw new InvalidOperationException(
-                    "The operator address is a consensus address of another rotation.");
-            }
-
+            // Written over whatever is there: the entries are consistent (Validate), and any
+            // conflicting key could only have been written beforehand by a leaked key; refusing
+            // it would let that key stop the rotation.
             var record = new ValidatorKeyRotationRecord(
                 entry.NewPublicKey, entry.RewardRecipient, revoked: true, height);
             var count = world

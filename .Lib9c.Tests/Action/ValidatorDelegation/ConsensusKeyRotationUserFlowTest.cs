@@ -71,6 +71,7 @@ public class ConsensusKeyRotationUserFlowTest
         {
             PreviousState = world,
             BlockIndex = activation,
+            Miner = _oldKey.Address,
             IsPolicyAction = true,
         });
         var rotated = new ValidatorRepository(world, new ActionContext())
@@ -192,6 +193,7 @@ public class ConsensusKeyRotationUserFlowTest
         {
             PreviousState = world,
             BlockIndex = activation,
+            Miner = _oldKey.Address,
             IsPolicyAction = true,
         });
 

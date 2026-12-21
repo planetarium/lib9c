@@ -32,8 +32,10 @@ namespace Nekoyume.ValidatorDelegation
     /// so the validator set for the block <c>F + 1</c> already contains the new key.
     /// </para>
     /// <para>
-    /// An entry only takes effect on the chain whose validator delegatee at the operator
-    /// address has the old public key, so an entry of another planet does nothing.
+    /// An entry only takes effect in a block mined by its old or new consensus address
+    /// (<see cref="IsMinerOfEntry"/>), so an entry of another planet does nothing.  Within the
+    /// window the rotation is written over whatever the state has: a leaked key that can write
+    /// state before the rotation must not be able to make it skip or fail.
     /// </para>
     /// <para>
     /// When the table is empty, every code path behaves exactly as before.
@@ -112,6 +114,18 @@ namespace Nekoyume.ValidatorDelegation
                 && blockIndex - entry.ActivationHeight <= ActivationWindow;
 
         /// <summary>
+        /// Returns <see langword="true"/> if a block mined by <paramref name="miner"/> belongs
+        /// to the chain of <paramref name="entry"/>: the miner is the entry's old consensus
+        /// address (the proposer up to the rotation) or new one (after it).  It reads the block
+        /// header only, which a leaked state-writing key cannot forge.
+        /// </summary>
+        /// <param name="entry">The rotation entry.</param>
+        /// <param name="miner">The miner of the block.</param>
+        /// <returns><see langword="true"/> if the block belongs to the entry's chain.</returns>
+        public static bool IsMinerOfEntry(Entry entry, Address miner)
+            => miner.Equals(entry.OldPublicKey.Address) || miner.Equals(entry.NewConsensusAddress);
+
+        /// <summary>
         /// Returns <see langword="true"/> if <paramref name="signer"/> is the operator of an
         /// entry whose activation height is <paramref name="blockIndex"/> or lower, and the
         /// operator is a validator of this chain (its delegatee in
@@ -175,7 +189,7 @@ namespace Nekoyume.ValidatorDelegation
         /// The table is not validated in the type initializer on purpose: a type initialization
         /// failure would make every use of this class throw (the rotation action in every
         /// block, the staging of every transaction), turning a wrong table into a stopped node.
-        /// A wrong entry does nothing at worst (its old key does not match), and the release
+        /// A wrong entry does nothing at worst (its miner never proposes), and the release
         /// checks (<c>ConsensusKeyRotationTableTest</c>, <c>dump-rotation-table.sh --expect</c>)
         /// are where a wrong table must be caught.
         /// </para>

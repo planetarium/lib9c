@@ -23,12 +23,12 @@ namespace Nekoyume.Action.ValidatorDelegation
     /// block already go to the reward recipient.
     /// </para>
     /// <para>
-    /// An entry is applied when the block index is within
-    /// [<c>ActivationHeight</c>, <c>ActivationHeight + ActivationWindow</c>] and the validator
-    /// delegatee of the operator still has the old public key.  After the rotation the
-    /// delegatee has the new public key, so the entry is never applied again.  If the rotation
-    /// fails (throws) at the activation height, it is retried in every block of the window;
-    /// after the window nothing happens.
+    /// An entry is applied in a block within
+    /// [<c>ActivationHeight</c>, <c>ActivationHeight + ActivationWindow</c>] whose miner is the
+    /// entry's old or new consensus address, unless the state is already what the rotation
+    /// writes.  It overwrites the rotation record and re-keys the delegatee whatever its key is,
+    /// so a state written beforehand by a leaked key cannot make it skip.  If the rotation fails
+    /// (throws), it is retried in every block of the window; after the window nothing happens.
     /// </para>
     /// <para>
     /// The operator's pending self-delegation rewards are not claimed (see the comment in the
@@ -72,14 +72,15 @@ namespace Nekoyume.Action.ValidatorDelegation
 
             foreach (var entry in entries)
             {
-                if (!ConsensusKeyRotation.IsInActivationWindow(entry, context.BlockIndex))
-                {
-                    continue;
-                }
-
-                var repository = new ValidatorRepository(world, context);
-                if (!repository.TryGetDelegatee(entry.Operator, out var delegatee)
-                    || !delegatee.PublicKey.Equals(entry.OldPublicKey))
+                // The chain is told by the block's miner (the old or the new consensus address
+                // of the entry), and the rotation is applied unless it already is, whatever the
+                // delegatee's public key is.  Nothing here depends on a state that the leaked
+                // patch operator key could have written before the rotation (it could change or
+                // remove the delegatee's key to make the rotation skip, and the chain stop at
+                // F + 1).
+                if (!ConsensusKeyRotation.IsInActivationWindow(entry, context.BlockIndex)
+                    || !ConsensusKeyRotation.IsMinerOfEntry(entry, context.Miner)
+                    || IsApplied(world, context, entry))
                 {
                     continue;
                 }
@@ -88,6 +89,35 @@ namespace Nekoyume.Action.ValidatorDelegation
             }
 
             return world;
+        }
+
+        /// <summary>
+        /// Whether the state is already what rotating <paramref name="entry"/> writes: the
+        /// record, the delegatee's new key, the reward address, and the consensus set.
+        /// </summary>
+        private static bool IsApplied(
+            IWorld world, IActionContext context, ConsensusKeyRotation.Entry entry)
+        {
+            if (!world.TryGetValidatorKeyRotationRecord(entry.Operator, out var record)
+                || !record.NewPublicKey.Equals(entry.NewPublicKey)
+                || !record.RewardRecipient.Equals(entry.RewardRecipient)
+                || !record.Revoked)
+            {
+                return false;
+            }
+
+            var repository = new ValidatorRepository(world, context);
+            if (!repository.TryGetDelegatee(entry.Operator, out var delegatee)
+                || !delegatee.PublicKey.Equals(entry.NewPublicKey)
+                || !repository.GetDelegator(entry.Operator).Metadata.RewardAddress
+                    .Equals(entry.RewardRecipient))
+            {
+                return false;
+            }
+
+            var validatorSet = world.GetValidatorSet();
+            return validatorSet.ContainsPublicKey(entry.NewPublicKey)
+                && !validatorSet.ContainsPublicKey(entry.OldPublicKey);
         }
 
         private static IWorld Rotate(
@@ -119,12 +149,16 @@ namespace Nekoyume.Action.ValidatorDelegation
                     "The validator to rotate has no voting power.");
             }
 
+            // The delegatee's key is normally the old key; if it is something else (written
+            // before the rotation), that key is replaced as well.
+            var currentKey = validatorDelegatee.PublicKey;
             validatorDelegatee.RotateConsensusKey(entry.NewPublicKey, height);
             validatorRepository.SetDelegatee(validatorDelegatee);
 
             // 3. Replace the old public key with the new one in the validator list.
             var validatorList = validatorRepository.GetValidatorList()
                 .RemoveValidator(entry.OldPublicKey)
+                .RemoveValidator(currentKey)
                 .SetValidator(new Validator(entry.NewPublicKey, power));
             validatorRepository.SetValidatorList(validatorList);
 
@@ -160,10 +194,13 @@ namespace Nekoyume.Action.ValidatorDelegation
             //    UpdateValidators then sees the same set and list, so it does not bring the old
             //    key back.  Only the old key is replaced; other validators are left as they are.
             var validatorSet = world.GetValidatorSet();
-            if (validatorSet.ContainsPublicKey(entry.OldPublicKey))
+            if (validatorSet.ContainsPublicKey(entry.OldPublicKey)
+                || validatorSet.ContainsPublicKey(currentKey))
             {
                 var validators = validatorSet.Validators
-                    .Where(v => !v.PublicKey.Equals(entry.OldPublicKey))
+                    .Where(v => !v.PublicKey.Equals(entry.OldPublicKey)
+                        && !v.PublicKey.Equals(currentKey)
+                        && !v.PublicKey.Equals(entry.NewPublicKey))
                     .Append(new Validator(entry.NewPublicKey, power))
                     .ToList();
                 world = world.SetValidatorSet(new ValidatorSet(validators));

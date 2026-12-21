@@ -979,7 +979,7 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         // Something lands on the operator address between the two rotations.
         world = world.MintAsset(
             new ActionContext { BlockIndex = secondHeight - 1 }, Operator, NCG * 3);
-        var result = ExecuteRotate(world, secondHeight);
+        var result = ExecuteRotate(world, secondHeight, _newKey.Address);
 
         var repository = new ValidatorRepository(result, new ActionContext());
         var delegatee = repository.GetDelegatee(Operator);
@@ -1056,35 +1056,97 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     }
 
     [Fact]
-    public void SetValidatorKeyRotation_RejectsInconsistentState()
+    public void ForgedRotationState_IsOverwritten()
     {
+        // The leaked patch operator key could write the rotation account before F (before
+        // the new plugin range): a record of the operator with its own recipient, an alias of
+        // the new consensus address, a malformed value.  The rotation writes over them instead
+        // of failing (failing would stop the chain at F + 1).
         var world = EnsureValidator(World, out var height);
-        var first = new ConsensusKeyRotation.Entry(
-            Operator, _oldKey.PublicKey, _newKey.PublicKey, _recipient, height);
-        world = world.SetValidatorKeyRotation(first, height);
+        var attacker = new PrivateKey().Address;
+        var forgedRecord = new ValidatorKeyRotationRecord(
+            new PrivateKey().PublicKey, attacker, true, 1);
+        world = world.SetAccount(
+            Addresses.ValidatorConsensusKeyRotation,
+            world.GetAccount(Addresses.ValidatorConsensusKeyRotation)
+                .SetState(Operator, forgedRecord.Bencoded)
+                .SetState(_newKey.Address, attacker.Bencoded)
+                .SetState(_recipient, List.Empty));
+        Assert.Equal(attacker, world.GetValidatorRewardRecipient(Operator));
+        var activation = height + 1;
+        using var rotation = Override(activation);
 
-        // A later rotation that does not start from the recorded key.
-        Assert.Throws<InvalidOperationException>(() => world.SetValidatorKeyRotation(
-            new ConsensusKeyRotation.Entry(
-                Operator, _oldKey.PublicKey, new PrivateKey().PublicKey, _recipient, height + 1),
-            height + 1));
+        var result = ExecuteRotate(world, activation);
 
-        // A new consensus address that is already in the state.
-        var other = new PrivateKey();
-        Assert.Throws<InvalidOperationException>(() => world.SetValidatorKeyRotation(
-            new ConsensusKeyRotation.Entry(
-                other.Address, other.PublicKey, _newKey.PublicKey, new PrivateKey().Address, 1),
-            height + 1));
+        Assert.True(result.TryGetValidatorKeyRotationRecord(Operator, out var record));
+        Assert.Equal(
+            new ValidatorKeyRotationRecord(_newKey.PublicKey, _recipient, true, activation),
+            record);
+        Assert.Equal(_recipient, result.GetValidatorRewardRecipient(Operator));
+        Assert.Equal(Operator, result.ResolveValidatorOperator(_newKey.Address));
+        Assert.Equal(
+            _newKey.PublicKey,
+            new ValidatorRepository(result, new ActionContext()).GetDelegatee(Operator).PublicKey);
+    }
 
-        // An operator that is a consensus address of another rotation.
-        Assert.Throws<InvalidOperationException>(() => world.SetValidatorKeyRotation(
-            new ConsensusKeyRotation.Entry(
-                _newKey.Address,
-                new PrivateKey().PublicKey,
-                new PrivateKey().PublicKey,
-                new PrivateKey().Address,
-                1),
-            height + 1));
+    [Fact]
+    public void ForgedDelegateeKey_IsReplaced()
+    {
+        // The delegatee's key was changed before F (so that "the delegatee has the old key"
+        // would be false and the rotation would skip).  The rotation applies anyway and the
+        // forged key leaves the list and the set.
+        var world = EnsureValidator(World, out var height);
+        var forgedKey = new PrivateKey().PublicKey;
+        var serialized = (List)world.GetAccount(Addresses.ValidatorDelegatee).GetState(Operator)!;
+        world = world.SetAccount(
+            Addresses.ValidatorDelegatee,
+            world.GetAccount(Addresses.ValidatorDelegatee).SetState(
+                Operator,
+                new List(serialized.Skip(1).Prepend(new Binary(forgedKey.Format(true))))));
+        world = world.SetValidatorSet(new ValidatorSet(new List<Validator>
+        {
+            new (forgedKey, ValidatorGold.RawValue),
+        }));
+        var activation = height + 1;
+        using var rotation = Override(activation);
+
+        var result = ExecuteRotate(world, activation);
+
+        var repository = new ValidatorRepository(result, new ActionContext());
+        Assert.Equal(_newKey.PublicKey, repository.GetDelegatee(Operator).PublicKey);
+        Assert.Equal(
+            _newKey.PublicKey,
+            Assert.Single(repository.GetValidatorList().Validators).PublicKey);
+        Assert.Equal(
+            _newKey.PublicKey,
+            Assert.Single(result.GetValidatorSet().Validators).PublicKey);
+    }
+
+    [Fact]
+    public void MalformedRecord_ReadsAsNone()
+    {
+        var world = EnsureValidator(World, out _);
+        var other = new PrivateKey().Address;
+        world = world.SetAccount(
+            Addresses.ValidatorConsensusKeyRotation,
+            world.GetAccount(Addresses.ValidatorConsensusKeyRotation)
+                .SetState(other, List.Empty.Add("validator_key_rotation")));
+
+        Assert.False(world.TryGetValidatorKeyRotationRecord(other, out _));
+        Assert.Equal(other, world.GetValidatorRewardRecipient(other));
+        Assert.False(world.IsRevokedValidatorOperator(other));
+    }
+
+    [Fact]
+    public void Execute_OtherMiner_DoesNothing()
+    {
+        // A block of another chain (its miner is neither the old nor the new consensus
+        // address of the entry) does nothing.
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 1;
+        using var rotation = Override(activation);
+
+        Assert.Same(world, ExecuteRotate(world, activation, new PrivateKey().Address));
     }
 
     [Fact]
@@ -1112,14 +1174,6 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         Assert.Equal(12427323L, decoded.RotatedHeight);
         Assert.Equal(expected.ToArray(), codec.Encode(decoded.Bencoded));
     }
-
-    private static IWorld ExecuteRotate(IWorld world, long blockIndex)
-        => new RotateValidatorConsensusKey().Execute(new ActionContext
-        {
-            PreviousState = world,
-            BlockIndex = blockIndex,
-            IsPolicyAction = true,
-        });
 
     private static IWorld ExecuteUpdateValidators(IWorld world, long blockIndex)
         => new UpdateValidators().Execute(new ActionContext
@@ -1150,6 +1204,15 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         Dictionary<Currency, FungibleAssetValue> after,
         Dictionary<Currency, FungibleAssetValue> before)
         => after.ToDictionary(p => p.Key, p => p.Value - before[p.Key]);
+
+    private IWorld ExecuteRotate(IWorld world, long blockIndex, Address? miner = null)
+        => new RotateValidatorConsensusKey().Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = blockIndex,
+            Miner = miner ?? Operator,
+            IsPolicyAction = true,
+        });
 
     private IDisposable Override(long activationHeight)
         => ConsensusKeyRotation.OverrideEntriesForTesting(new[]
