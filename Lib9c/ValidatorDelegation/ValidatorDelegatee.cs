@@ -295,6 +295,15 @@ namespace Nekoyume.ValidatorDelegation
                 repository.SetValidatorList(repository.GetValidatorList().SetValidator(Validator));
             }
 
+            // A validator whose consensus key has been rotated is not jailed for a low
+            // self-delegation: its operator address is revoked, so it can neither delegate
+            // more nor unjail, and the jail would last until the next hard fork.  Before any
+            // rotation there is no record, so the rule is unchanged.
+            if (repository.World.IsRevokedValidatorOperator(Address))
+            {
+                return;
+            }
+
             var selfDelegation = FAVFromShare(repository.GetBond(this, Address).Share);
             if (MinSelfDelegation > selfDelegation && !Jailed)
             {

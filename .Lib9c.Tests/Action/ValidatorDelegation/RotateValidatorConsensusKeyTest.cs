@@ -288,6 +288,95 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     }
 
     [Fact]
+    public void Execute_JailedByAbstain_IsRestored()
+    {
+        var world = EnsureValidator(World, out var height);
+        height++;
+        world = EnsureJailedValidator(world, _oldKey, ref height);
+        var jailed = new ValidatorRepository(world, new ActionContext()).GetDelegatee(Operator);
+        Assert.True(jailed.Jailed);
+        Assert.False(jailed.Tombstoned);
+        Assert.Empty(new ValidatorRepository(world, new ActionContext())
+            .GetValidatorList().Validators);
+
+        var activation = height;
+        using var rotation = Override(activation);
+        var result = ExecuteRotate(world, activation);
+
+        var repository = new ValidatorRepository(result, new ActionContext());
+        var delegatee = repository.GetDelegatee(Operator);
+        Assert.False(delegatee.Jailed);
+        Assert.Equal(-1L, delegatee.JailedUntil);
+        Assert.False(new GuildRepository(result, new ActionContext())
+            .GetDelegatee(Operator).Jailed);
+        Assert.Equal(
+            new Validator(_newKey.PublicKey, delegatee.Power),
+            Assert.Single(repository.GetValidatorList().Validators));
+        Assert.Equal(
+            _newKey.PublicKey,
+            Assert.Single(result.GetValidatorSet().Validators).PublicKey);
+    }
+
+    [Fact]
+    public void Execute_LowSelfDelegation_IsNotJailedAgain()
+    {
+        // The operator's self-delegation fell below the minimum (10 GG) before the rotation,
+        // so the validator is jailed.  The rotation releases it, and since the operator can no
+        // longer sign (to delegate more or to unjail), a later delegation change must not jail
+        // it again.
+        var world = EnsureValidator(World, out var height);
+        var bond = new ValidatorRepository(world, new ActionContext())
+            .GetBond(
+                new ValidatorRepository(world, new ActionContext()).GetDelegatee(Operator),
+                Operator);
+        world = EnsureUnbondingValidator(world, Operator, bond.Share * 95 / 100, height++);
+        Assert.True(new ValidatorRepository(world, new ActionContext())
+            .GetDelegatee(Operator).Jailed);
+
+        var activation = height;
+        using var rotation = Override(activation);
+        world = ExecuteRotate(world, activation);
+        var rotated = new ValidatorRepository(world, new ActionContext()).GetDelegatee(Operator);
+        Assert.False(rotated.Jailed);
+        Assert.True(rotated.MinSelfDelegation > rotated.FAVFromShare(
+            new ValidatorRepository(world, new ActionContext()).GetBond(rotated, Operator).Share));
+
+        // A user joins a guild of the validator: the delegation changes.
+        var master = new PrivateKey();
+        var member = new PrivateKey();
+        world = EnsureToMintAsset(world, master, DelegationCurrency * 10, activation + 1);
+        world = EnsureMakeGuild(world, master.Address, Operator, activation + 1, 0);
+        world = EnsureToMintAsset(world, member, DelegationCurrency * 20, activation + 1);
+        world = EnsureJoinGuild(world, member.Address, master.Address, Operator, activation + 1);
+
+        var repository = new ValidatorRepository(world, new ActionContext());
+        var delegatee = repository.GetDelegatee(Operator);
+        Assert.False(delegatee.Jailed);
+        Assert.True(delegatee.Power > rotated.Power);
+        Assert.Equal(
+            new Validator(_newKey.PublicKey, delegatee.Power),
+            Assert.Single(repository.GetValidatorList().Validators));
+
+        // Without a rotation, the same change keeps a validator with a low self-delegation
+        // jailed (the existing rule).
+        var otherKey = new PrivateKey();
+        var other = EnsureToMintAsset(World, otherKey, ValidatorGold, 1L);
+        other = EnsurePromotedValidator(other, otherKey, ValidatorGold, 2L);
+        var otherBond = new ValidatorRepository(other, new ActionContext())
+            .GetBond(
+                new ValidatorRepository(other, new ActionContext()).GetDelegatee(otherKey.Address),
+                otherKey.Address);
+        other = EnsureUnbondingValidator(
+            other, otherKey.Address, otherBond.Share * 95 / 100, 3L);
+        other = EnsureToMintAsset(other, master, DelegationCurrency * 10, 4L);
+        other = EnsureMakeGuild(other, master.Address, otherKey.Address, 4L, 0);
+        other = EnsureToMintAsset(other, member, DelegationCurrency * 20, 4L);
+        other = EnsureJoinGuild(other, member.Address, master.Address, otherKey.Address, 4L);
+        Assert.True(new ValidatorRepository(other, new ActionContext())
+            .GetDelegatee(otherKey.Address).Jailed);
+    }
+
+    [Fact]
     public void Execute_KeepsOtherValidators()
     {
         var other = new PrivateKey();
