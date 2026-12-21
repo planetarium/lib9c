@@ -270,8 +270,11 @@ public class Round7AttackRegressionTest : ValidatorDelegationTestBase
             world = UpdateValidators(world, activation, Operator);
         }
 
-        Assert.Empty(ConsensusKeyRotation.Entries);
-        Assert.Empty(PatchOperatorRotation.Entries);
+        // The next regular release: both tables empty, whatever this branch's tables are.
+        using var noConsensus = ConsensusKeyRotation.OverrideEntriesForTesting(
+            Array.Empty<ConsensusKeyRotation.Entry>());
+        using var noPatch = PatchOperatorRotation.OverrideEntriesForTesting(
+            Array.Empty<PatchOperatorRotation.Entry>());
         Assert.Equal(_newOperator, world.GetPatchOperator());
         Assert.True(world.IsRevokedPatchOperator(OldOperator));
         Assert.True(world.IsRevokedValidatorOperator(Operator));
