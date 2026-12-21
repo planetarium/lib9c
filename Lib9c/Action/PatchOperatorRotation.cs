@@ -49,13 +49,14 @@ namespace Nekoyume.Action
         // e.g. Entry.FromHex(
         //          "0x...validator operator of the planet (an operator of the consensus key table)",
         //          "0x...old operator", "0x...new operator",
-        //          "0x...admin address", 20000000L /* admin valid until */,
+        //          "0x...admin address", 20000000L /* admin valid until, as it is now */,
         //          12345678L /* the planet's consensus key rotation height */),
         //
         // The activation height must be the planet's consensus key rotation height (Validate
         // checks it): both are applied by the begin-block actions of the same block.  The admin
-        // address and its expiry are written to the AdminState at F (by default the current
-        // ones, read from the mainnet state).
+        // address and its expiry are written to the AdminState at F: use the current ones, read
+        // from the mainnet state, even if already expired (Odin): never move an expired admin's
+        // expiry after F, that would revive it.
         //
         // When this table changes, update the pinned copy in
         // .Lib9c.Tests/ValidatorDelegation/ConsensusKeyRotationTableTest.cs in the same commit,
@@ -211,8 +212,8 @@ namespace Nekoyume.Action
         /// height: the first one replaces <see cref="PatchTableSheet.Operator"/>, each later one
         /// starts from the previous new operator, the activation windows do not overlap, and no
         /// operator comes back.</description></item>
-        /// <item><description>The admin address is neither operator, and the admin expiry is
-        /// after the activation height.</description></item>
+        /// <item><description>The admin address is neither operator.  The admin expiry may be at
+        /// or before the activation height (an expired admin is kept expired, never revived).</description></item>
         /// </list>
         /// </summary>
         /// <param name="entries">The entries to check.</param>
@@ -254,11 +255,14 @@ namespace Nekoyume.Action
                         $"The admin address must not be an operator: {entry.AdminAddress}.");
                 }
 
-                if (entry.AdminValidUntil <= entry.ActivationHeight)
+                // The expiry may be at or before F: an admin that has already expired (e.g. the
+                // Odin admin, valid until 20,000,000) is written as it is and stays expired.
+                // Moving it after F would revive an expired admin.  Once the operator has been
+                // rotated a missing admin state is still denied (ActionBase.CheckPermission).
+                if (entry.AdminValidUntil < 0)
                 {
                     throw new ArgumentException(
-                        $"The admin expiry {entry.AdminValidUntil} must be after the " +
-                        $"activation height {entry.ActivationHeight}.");
+                        $"The admin expiry must not be negative: {entry.AdminValidUntil}.");
                 }
             }
 

@@ -323,6 +323,65 @@ namespace Lib9c.Tests.Action
         }
 
         [Fact]
+        public void ExpiredAdmin_IsKeptExpired()
+        {
+            // Odin: the admin (a cold wallet) expired at 20,000,000, before F (about
+            // 20,720,000).  The table keeps the value as it is; the rotation must not revive it.
+            const long odinActivation = 20_720_000L;
+            const long odinAdminValidUntil = 20_000_000L;
+            var odinAdmin = new Address("0xa1ef9701f151244f9aa7131639990c4664d2aeef");
+            var world = Setup(out _, adminValidUntil: odinAdminValidUntil)
+                .SetLegacyState(
+                    AdminState.Address,
+                    new AdminState(odinAdmin, odinAdminValidUntil).Serialize());
+            using var consensus = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
+            {
+                new ConsensusKeyRotation.Entry(
+                    Validator,
+                    _validatorKey.PublicKey,
+                    _newConsensusKey.PublicKey,
+                    _recipient,
+                    odinActivation),
+            });
+            using var rotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
+            {
+                new PatchOperatorRotation.Entry(
+                    Validator,
+                    OldOperator,
+                    _newOperator,
+                    odinAdmin,
+                    odinAdminValidUntil,
+                    odinActivation),
+            });
+
+            world = ExecuteRotate(world, odinActivation, Validator);
+
+            var admin = new AdminState((Dictionary)world.GetLegacyState(AdminState.Address)!);
+            Assert.Equal(odinAdmin, admin.AdminAddress);
+            Assert.Equal(odinAdminValidUntil, admin.ValidUntil);
+            foreach (var index in new[] { odinActivation, odinActivation + 1 })
+            {
+                // The admin stays expired; so does everyone but the new operator.
+                Assert.Throws<PolicyExpiredException>(() => Patch(world, index, odinAdmin));
+                Assert.Throws<PolicyExpiredException>(() => Patch(world, index, OldOperator));
+                Assert.Throws<PolicyExpiredException>(() => Patch(world, index, _attacker));
+                Assert.Equal("patched", Patch(world, index, _newOperator).GetSheetCsv(Sheet));
+            }
+
+            // A missing admin state is still denied after the rotation, expired or not.
+            var missing = world.SetAccount(
+                ReservedAddresses.LegacyAccount,
+                world.GetAccount(ReservedAddresses.LegacyAccount).RemoveState(AdminState.Address));
+            Assert.Throws<PermissionDeniedException>(
+                () => Patch(missing, odinActivation + 1, _attacker));
+            Assert.Equal(
+                "patched", Patch(missing, odinActivation + 1, _newOperator).GetSheetCsv(Sheet));
+
+            // Applied once: the expired admin state counts as applied.
+            Assert.Same(world, ExecuteRotate(world, odinActivation + 1, _newConsensusKey.Address));
+        }
+
+        [Fact]
         public void OtherMiner_DoesNothing()
         {
             // A block of another chain (its miner is not this entry's validator) does nothing.
@@ -407,11 +466,26 @@ namespace Lib9c.Tests.Action
                 other, OldOperator, _newOperator, _admin, AdminValidUntil, 100));
             Rejects(Entry(OldOperator, _newOperator, 101));
 
-            // The admin is not an operator, and does not expire before F.
+            // The admin is not an operator.  Its expiry may be at or before F (kept expired),
+            // but not negative.
             Rejects(new PatchOperatorRotation.Entry(
                 Validator, OldOperator, _newOperator, _newOperator, AdminValidUntil, 100));
+            PatchOperatorRotation.Validate(
+                new[]
+                {
+                    new PatchOperatorRotation.Entry(
+                        Validator, OldOperator, _newOperator, _admin, 100, 100),
+                },
+                consensus);
+            PatchOperatorRotation.Validate(
+                new[]
+                {
+                    new PatchOperatorRotation.Entry(
+                        Validator, OldOperator, _newOperator, _admin, 50, 100),
+                },
+                consensus);
             Rejects(new PatchOperatorRotation.Entry(
-                Validator, OldOperator, _newOperator, _admin, 100, 100));
+                Validator, OldOperator, _newOperator, _admin, -1, 100));
 
             Assert.NotNull(PatchOperatorRotation.Check(new[] { Entry(other, _newOperator, 100) }, consensus));
         }
