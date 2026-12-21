@@ -201,7 +201,10 @@ namespace Lib9c.Tests.Action
             var activation = height + 1;
             using var rotation = Override(activation);
             world = Forge(world, PatchOperatorModule.CurrentKey, ForgedRecord(OldOperator, _attacker));
-            Assert.Equal(_attacker, world.GetPatchOperator());
+
+            // A record that is not an entry of the table is ignored even before F.
+            Assert.Equal(OldOperator, world.GetPatchOperator());
+            Assert.Throws<PermissionDeniedException>(() => Patch(world, activation - 1, _attacker));
 
             world = ExecuteRotate(world, activation, Validator);
 

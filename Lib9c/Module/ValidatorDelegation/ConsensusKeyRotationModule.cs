@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using Bencodex.Types;
 using Libplanet.Action.State;
 using Libplanet.Crypto;
@@ -27,7 +28,10 @@ namespace Nekoyume.Module.ValidatorDelegation
     /// </para>
     /// <para>
     /// When the account is empty (no rotation applied), every helper returns the given address
-    /// as is, so callers behave exactly as before.
+    /// as is, so callers behave exactly as before.  Only the keys that the table can write are
+    /// honored (the operators and the new consensus addresses of
+    /// <see cref="ConsensusKeyRotation.Entries"/>): a value at any other address may have been
+    /// written before the rotation by a leaked state-writing key and is ignored.
     /// </para>
     /// </summary>
     public static class ConsensusKeyRotationModule
@@ -51,9 +55,22 @@ namespace Nekoyume.Module.ValidatorDelegation
             var value = worldState
                 .GetAccountState(Addresses.ValidatorConsensusKeyRotation)
                 .GetState(consensusAddress);
-            return value is Binary binary && binary.ByteArray.Length == Address.Size
-                ? new Address(binary)
-                : consensusAddress;
+            if (value is Binary binary && binary.ByteArray.Length == Address.Size)
+            {
+                // Only an alias that the table could have written is honored: a value at any
+                // other address may have been written beforehand by a leaked state-writing key.
+                var operatorAddress = new Address(binary);
+                foreach (var entry in ConsensusKeyRotation.Entries)
+                {
+                    if (entry.NewConsensusAddress.Equals(consensusAddress)
+                        && entry.Operator.Equals(operatorAddress))
+                    {
+                        return operatorAddress;
+                    }
+                }
+            }
+
+            return consensusAddress;
         }
 
         /// <summary>
@@ -81,9 +98,12 @@ namespace Nekoyume.Module.ValidatorDelegation
             Address operatorAddress,
             out ValidatorKeyRotationRecord record)
         {
-            var value = worldState
-                .GetAccountState(Addresses.ValidatorConsensusKeyRotation)
-                .GetState(operatorAddress);
+            // Only the record of a table operator is honored (see ResolveValidatorOperator).
+            var value = IsTableOperator(operatorAddress)
+                ? worldState
+                    .GetAccountState(Addresses.ValidatorConsensusKeyRotation)
+                    .GetState(operatorAddress)
+                : null;
             if (value is List list)
             {
                 // A malformed value (e.g. written by a leaked key before the rotation) reads as
@@ -144,9 +164,14 @@ namespace Nekoyume.Module.ValidatorDelegation
         public static bool IsValidatorKeyRotationAddress(
             this IWorldState worldState, Address address)
             => !address.Equals(RotationCountKey)
+                && (IsTableOperator(address)
+                    || ConsensusKeyRotation.Entries.Any(e => e.NewConsensusAddress.Equals(address)))
                 && worldState
                     .GetAccountState(Addresses.ValidatorConsensusKeyRotation)
                     .GetState(address) is not null;
+
+        private static bool IsTableOperator(Address address)
+            => ConsensusKeyRotation.Entries.Any(e => e.Operator.Equals(address));
 
         /// <summary>
         /// Returns <see langword="true"/> if at least one rotation has been applied.

@@ -32,7 +32,11 @@ namespace Nekoyume.Action
     /// retroactively.
     /// </para>
     /// <para>
-    /// When the table is empty, every code path behaves exactly as before.
+    /// When the table is empty, the rotation code paths behave exactly as before.  Two rules
+    /// of this code apply whatever the table is, from the plugin range that ships it: the state
+    /// patch actions cannot write the protected accounts
+    /// (<see cref="Nekoyume.Module.PatchOperatorModule.ThrowIfProtectedStateTarget"/>), and
+    /// <c>PromoteValidator</c> is refused while the consensus key rotation table is not empty.
     /// </para>
     /// </summary>
     public static class PatchOperatorRotation

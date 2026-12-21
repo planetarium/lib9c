@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using Bencodex.Types;
 using Libplanet.Action.State;
 using Libplanet.Crypto;
@@ -24,7 +25,15 @@ namespace Nekoyume.Module
     /// replaced it (<see cref="Integer"/>).</description></item>
     /// </list>
     /// When the account is empty, or its record cannot be read, the operator is
-    /// <see cref="PatchTableSheet.Operator"/> as before.
+    /// <see cref="PatchTableSheet.Operator"/> as before.  Only what the table can write is
+    /// honored: a record whose [old, new] is an entry of the table, and a revoked mark of an
+    /// entry's old operator.  Anything else may have been written before the rotation by the
+    /// leaked operator key and is ignored.
+    /// </para>
+    /// <para>
+    /// <see cref="ThrowIfProtectedStateTarget"/> applies whatever the table is: from the plugin
+    /// range that ships this code, the state patch actions cannot write the protected accounts
+    /// even with an empty table.
     /// </para>
     /// </summary>
     public static class PatchOperatorModule
@@ -99,7 +108,9 @@ namespace Nekoyume.Module
         /// <param name="worldState">The world state.</param>
         /// <returns>The patch operator.</returns>
         public static Address GetPatchOperator(this IWorldState worldState)
-            => TryGetRecord(worldState, out _, out var newOperator)
+            => TryGetRecord(worldState, out var oldOperator, out var newOperator)
+                && PatchOperatorRotation.Entries.Any(e =>
+                    e.OldOperator.Equals(oldOperator) && e.NewOperator.Equals(newOperator))
                 ? newOperator
                 : PatchTableSheet.Operator;
 
@@ -123,6 +134,7 @@ namespace Nekoyume.Module
         /// <returns><see langword="true"/> if the address is a revoked patch operator.</returns>
         public static bool IsRevokedPatchOperator(this IWorldState worldState, Address address)
             => !address.Equals(CurrentKey)
+                && PatchOperatorRotation.Entries.Any(e => e.OldOperator.Equals(address))
                 && worldState.GetAccountState(Addresses.PatchOperatorRotation)
                     .GetState(address) is not null;
 
@@ -156,6 +168,18 @@ namespace Nekoyume.Module
         public static IWorld ApplyPatchOperatorRotation(
             this IWorld world, PatchOperatorRotation.Entry entry, long height)
         {
+            // Re-applied within the window (e.g. the admin state was renewed): keep the height
+            // of the record that is already there for this entry.
+            if (TryGetRecord(world, out var recordedOld, out var recordedNew)
+                && recordedOld.Equals(entry.OldOperator)
+                && recordedNew.Equals(entry.NewOperator)
+                && world.GetAccountState(Addresses.PatchOperatorRotation).GetState(CurrentKey)
+                    is List existing
+                && existing[4] is Integer recordedHeight)
+            {
+                height = (long)recordedHeight.Value;
+            }
+
             var record = List.Empty
                 .Add(StateTypeName)
                 .Add(StateVersion)

@@ -260,10 +260,13 @@ namespace Lib9c.Tests.Policy
         }
 
         [Fact]
-        public void RotationRecord_RejectsOperatorWithoutTable()
+        public void RotationRecord_IsHonoredOnlyWithTheTable()
         {
-            // A node whose table lacks the entry (e.g. a later release built without it) still
-            // rejects the operator: the rule reads the rotation record in the state only.
+            // The rule reads the rotation record in the state, but only for the table's
+            // operators: a record at any other address may have been written beforehand by a
+            // leaked state-writing key.  So a build whose table lacks the entry no longer rejects
+            // the operator (and no longer resolves the new key's votes): every later release
+            // must keep the entries (see the warning on ConsensusKeyRotation.DefaultEntries).
             var genesis = MakeGenesisBlock(_oldKey);
             using var testChain = new TestChain(genesis);
             var chain = testChain.Chain;
@@ -274,20 +277,16 @@ namespace Lib9c.Tests.Policy
                 {
                     lastCommit = AppendBlock(chain, lastCommit, _oldKey);
                 }
+
+                Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
             }
 
             using var emptyTable = ConsensusKeyRotation.OverrideEntriesForTesting(
                 Array.Empty<ConsensusKeyRotation.Entry>());
-            Assert.Empty(ConsensusKeyRotation.Entries);
             var operatorTx = MakeOperatorTransaction(chain, genesis);
-            Assert.IsType<TxPolicyViolationException>(
-                BlockPolicySource.ValidateNextBlockTxRaw(chain, new NCActionLoader(), operatorTx));
-            Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
-            Assert.False(new NCStagePolicy(TimeSpan.FromHours(1), 100).Stage(chain, operatorTx));
-
-            // The chain goes on with the new key.
-            lastCommit = AppendBlock(chain, lastCommit, _newKey);
-            Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
+            Assert.False(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
+            Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(
+                chain, new NCActionLoader(), operatorTx));
         }
 
         [Fact]
