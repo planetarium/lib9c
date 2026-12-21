@@ -25,12 +25,24 @@ namespace Nekoyume.Action.ValidatorDelegation
     /// block already go to the reward recipient.
     /// </para>
     /// <para>
-    /// An entry is applied in a block within
+    /// The leaked patch operator key could write any state before the protected range (S), and
+    /// the leaked validator key can propose blocks.  So the rotation follows one principle: it
+    /// does not decide anything from a state the attacker could have written, it writes the
+    /// final state over whatever is there, and it never throws.
+    /// <list type="bullet">
+    /// <item><description>It runs in every block of
     /// [<c>ActivationHeight</c>, <c>ActivationHeight + ActivationWindow</c>] whose miner is the
-    /// entry's old or new consensus address, unless the state is already what the rotation
-    /// writes.  It overwrites the rotation record and re-keys the delegatee whatever its key is,
-    /// so a state written beforehand by a leaked key cannot make it skip.  If the rotation fails
-    /// (throws), it is retried in every block of the window; after the window nothing happens.
+    /// entry's old or new consensus address (the block header, not the state), and every run
+    /// writes the same values (heights are the entry's activation height), so running again in
+    /// a later block of the window changes nothing.</description></item>
+    /// <item><description>It overwrites: the record, the alias, the summary (this entry only),
+    /// the validator list (the new key only, among the keys of this chain's table) and the
+    /// consensus set (the new key only).  The voting power is the old key's current one if it
+    /// can be read and is positive, otherwise 1.</description></item>
+    /// <item><description>Moving the ledger is a side job done only if it can be read: the
+    /// delegatee's key and commission, the reward addresses of the operator's delegators, and
+    /// the operator's balances.  Anything that cannot be read is skipped.</description></item>
+    /// </list>
     /// </para>
     /// <para>
     /// The operator's pending self-delegation rewards are not claimed (see the comment in the
@@ -61,214 +73,165 @@ namespace Nekoyume.Action.ValidatorDelegation
         {
             var world = context.PreviousState;
             var entries = ConsensusKeyRotation.Entries;
-
             if (entries.Count == 0)
             {
                 return world;
             }
 
-            // The delegation migration height is not checked: it is an ordinary state that the
-            // leaked patch operator key could remove before F to make the rotation skip.  A
-            // chain without the delegation has no delegatee, so the rotation fails there and
-            // changes nothing.
-
             foreach (var entry in entries)
             {
-                // The chain is told by the block's miner (the old or the new consensus address
-                // of the entry), and the rotation is applied unless it already is, whatever the
-                // delegatee's public key is.  Nothing here depends on a state that the leaked
-                // patch operator key could have written before the rotation (it could change or
-                // remove the delegatee's key to make the rotation skip, and the chain stop at
-                // F + 1).
-                if (!ConsensusKeyRotation.IsInActivationWindow(entry, context.BlockIndex)
-                    || !ConsensusKeyRotation.IsMinerOfEntry(entry, context.Miner)
-                    || IsApplied(world, context, entry))
+                if (ConsensusKeyRotation.IsInActivationWindow(entry, context.BlockIndex)
+                    && ConsensusKeyRotation.IsMinerOfEntry(entry, context.Miner))
                 {
-                    continue;
+                    world = Rotate(world, context, entry);
                 }
-
-                world = Rotate(world, context, entry);
             }
 
             return world;
         }
 
-        /// <summary>
-        /// Whether the state is already what rotating <paramref name="entry"/> writes: the
-        /// record, the delegatee's new key, the reward address, and the consensus set.
-        /// </summary>
-        private static bool IsApplied(
-            IWorld world, IActionContext context, ConsensusKeyRotation.Entry entry)
-        {
-            if (!world.TryGetValidatorKeyRotationRecord(entry.Operator, out var record)
-                || !record.NewPublicKey.Equals(entry.NewPublicKey)
-                || !record.RewardRecipient.Equals(entry.RewardRecipient)
-                || !record.Revoked)
-            {
-                return false;
-            }
-
-            var repository = new ValidatorRepository(world, context);
-            if (!repository.TryGetDelegatee(entry.Operator, out var delegatee)
-                || !delegatee.PublicKey.Equals(entry.NewPublicKey)
-                || !repository.GetDelegator(entry.Operator).Metadata.RewardAddress
-                    .Equals(entry.RewardRecipient))
-            {
-                return false;
-            }
-
-            var validatorSet = world.GetValidatorSet();
-            return validatorSet.ContainsPublicKey(entry.NewPublicKey)
-                && !validatorSet.ContainsPublicKey(entry.OldPublicKey);
-        }
-
         private static IWorld Rotate(
             IWorld world, IActionContext context, ConsensusKeyRotation.Entry entry)
         {
-            var height = context.BlockIndex;
             var operatorAddress = entry.Operator;
             var rewardRecipient = entry.RewardRecipient;
+            var height = entry.ActivationHeight;
 
-            // A delegatee at the new consensus address (it could only have been planted before
-            // the protected range) used to make the rotation fail here.  It no longer does: the
-            // consensus set is filtered to the table's key in every block
-            // (UpdateValidators), so such a delegatee can never sign, and failing would only let
-            // it stop the rotation.
-
-            // 1. Record the rotation first, so that every reward recipient lookup below
-            //    (and in the following policy actions of this block) sees the new recipient.
-            world = world.SetValidatorKeyRotation(entry, height);
-
-            // 2. Re-key the validator delegatee: new public key, default commission,
-            //    jailed/tombstoned cleared.
-            var validatorRepository = new ValidatorRepository(world, context);
-            var validatorDelegatee = validatorRepository.GetDelegatee(operatorAddress);
-            var power = validatorDelegatee.Power;
-            if (power.IsZero)
+            // The voting power to carry over: the old key's current power if it can be read
+            // and is positive (the delegatee's, else the consensus set's), otherwise 1.
+            var power = TryRead(() => new ValidatorRepository(world, context)
+                .GetDelegatee(operatorAddress).Power);
+            if (power is not { Sign: > 0 })
             {
-                throw new InvalidOperationException(
-                    "The validator to rotate has no voting power.");
+                power = TryRead(() => world.GetValidatorSet().Validators
+                    .Where(v => v.PublicKey.Equals(entry.OldPublicKey))
+                    .Select(v => v.Power)
+                    .FirstOrDefault());
             }
 
-            // The delegatee's key is normally the old key; if it is something else (written
-            // before the rotation), that key is replaced as well.
-            var currentKey = validatorDelegatee.PublicKey;
-            validatorDelegatee.RotateConsensusKey(entry.NewPublicKey, height);
-            validatorRepository.SetDelegatee(validatorDelegatee);
+            var newValidator = new Validator(
+                entry.NewPublicKey,
+                power is { Sign: > 0 } p ? p : System.Numerics.BigInteger.One);
 
-            // 3. Replace the old public key with the new one in the validator list.
-            var validatorList = ReadValidatorList(validatorRepository)
-                .RemoveValidator(entry.OldPublicKey)
-                .RemoveValidator(currentKey)
-                .SetValidator(new Validator(entry.NewPublicKey, power));
-            validatorRepository.SetValidatorList(validatorList);
+            // 1. The rotation record, the alias, the count and the summary (this entry only),
+            //    written first so that every lookup below and in the following policy actions
+            //    of this block sees them.
+            world = world.SetValidatorKeyRotation(entry, height);
 
-            // 4. Redirect the self-delegation rewards (validator side) to the recipient.
-            //    The pending rewards are NOT claimed here: claiming starts a new reward period
-            //    at this height before the begin-block reward allocation of this block, and a
-            //    delegator that moves later in this block would then be paid this block's
-            //    rewards twice.  The pending share stays in the distribution pool, and the only
-            //    way out of the pool is the delegator's reward address, which is now the
-            //    recipient.
-            var validatorDelegator = validatorRepository.GetDelegator(operatorAddress);
-            validatorDelegator.Metadata.RewardAddress = rewardRecipient;
-            validatorRepository.SetDelegator(validatorDelegator);
-
-            // 5. Same for the guild side.
-            var guildRepository = new GuildRepository(validatorRepository.World, context);
-            if (guildRepository.TryGetDelegatee(operatorAddress, out var guildDelegatee))
+            // 2. The validator list: every key of this chain's table entries is removed, and the
+            //    new key is set.  A list that cannot be read is replaced.
+            var chainKeys = ConsensusKeyRotation.Entries
+                .Where(e => e.Operator.Equals(operatorAddress))
+                .SelectMany(e => new[] { e.OldPublicKey, e.NewPublicKey })
+                .ToHashSet();
+            var list = TryRead(() => new ValidatorRepository(world, context).GetValidatorList())
+                ?? new ValidatorList();
+            foreach (var key in chainKeys)
             {
+                list = list.RemoveValidator(key);
+            }
+
+            var listRepository = new ValidatorRepository(world, context);
+            listRepository.SetValidatorList(list.SetValidator(newValidator));
+            world = listRepository.World;
+
+            // 3. The consensus set of this chain: the new key only.  The end-block
+            //    UpdateValidators keeps it so (it filters the set to the table's key).
+            world = world.SetValidatorSet(new ValidatorSet(new List<Validator> { newValidator }));
+
+            // 4. Side jobs on the ledger, each only if it can be read.
+            world = TryUpdate(world, w =>
+            {
+                // The delegatee: new key, default commission, jailed/tombstoned cleared.
+                var repository = new ValidatorRepository(w, context);
+                var delegatee = repository.GetDelegatee(operatorAddress);
+                delegatee.RotateConsensusKey(entry.NewPublicKey, height);
+                repository.SetDelegatee(delegatee);
+                return repository.World;
+            });
+
+            // The reward addresses of the operator's delegators.  The pending rewards are NOT
+            // claimed: claiming starts a new reward period at this height before the begin-block
+            // reward allocation of this block, and a delegator that moves later in this block
+            // would then be paid this block's rewards twice.  The pending share stays in the
+            // distribution pool, and the only way out of it is the reward address.
+            world = TryUpdate(world, w =>
+            {
+                var repository = new ValidatorRepository(w, context);
+                var delegator = repository.GetDelegator(operatorAddress);
+                delegator.Metadata.RewardAddress = rewardRecipient;
+                repository.SetDelegator(delegator);
+                return repository.World;
+            });
+            world = TryUpdate(world, w =>
+            {
+                var guildRepository = new GuildRepository(w, context);
+                if (!guildRepository.TryGetDelegatee(operatorAddress, out var guildDelegatee))
+                {
+                    return w;
+                }
+
                 guildDelegatee.Metadata.Jailed = false;
                 guildDelegatee.Metadata.JailedUntil = -1L;
                 guildDelegatee.Metadata.Tombstoned = false;
                 guildRepository.SetDelegatee(guildDelegatee);
-
-                // Same as above: only the reward address is changed, nothing is claimed.
                 var guildDelegator = guildRepository.GetDelegator(operatorAddress);
                 guildDelegator.Metadata.RewardAddress = rewardRecipient;
                 guildRepository.SetDelegator(guildDelegator);
-            }
+                return guildRepository.World;
+            });
 
-            world = guildRepository.World;
-
-            // 6. Write the consensus validator set in the same block.  The end-block
-            //    UpdateValidators then sees the same set and list, so it does not bring the old
-            //    key back.  Only the old key is replaced; other validators are left as they are.
-            var validatorSet = world.GetValidatorSet();
-            if (validatorSet.ContainsPublicKey(entry.OldPublicKey)
-                || validatorSet.ContainsPublicKey(currentKey))
-            {
-                var validators = validatorSet.Validators
-                    .Where(v => !v.PublicKey.Equals(entry.OldPublicKey)
-                        && !v.PublicKey.Equals(currentKey)
-                        && !v.PublicKey.Equals(entry.NewPublicKey))
-                    .Append(new Validator(entry.NewPublicKey, power))
-                    .ToList();
-                world = world.SetValidatorSet(new ValidatorSet(validators));
-            }
-
-            // 7. Sweep the operator's balances to the reward recipient.  This part is optional:
-            //    the steps above are what the chain needs to go on with the new key, and they
-            //    must not be undone because of a state this step reads that the leaked patch
-            //    operator key could have broken (the gold currency state is an ordinary legacy
-            //    state).  A currency that cannot be read is skipped.
+            // The operator's balances, each currency on its own.
             var currencies = new List<Currency> { Currencies.Mead, Currencies.GuildGold };
-            if (TryGetGoldCurrency(world) is { } gold)
+            if (TryRead(() => (Currency?)world.GetGoldCurrency()) is { } gold)
             {
                 currencies.Insert(0, gold);
             }
 
             foreach (var currency in currencies)
             {
-                var balance = world.GetBalance(operatorAddress, currency);
-                if (balance.Sign > 0)
+                world = TryUpdate(world, w =>
                 {
-                    world = world.TransferAsset(context, operatorAddress, rewardRecipient, balance);
-                }
+                    var balance = w.GetBalance(operatorAddress, currency);
+                    return balance.Sign > 0
+                        ? w.TransferAsset(context, operatorAddress, rewardRecipient, balance)
+                        : w;
+                });
             }
 
             return world;
         }
 
-        private static Currency? TryGetGoldCurrency(IWorld world)
+        /// <summary>
+        /// Reads a value that may be missing or malformed (written by a leaked key before the
+        /// protected range); a failure reads as <see langword="null"/>.  The rotation must never
+        /// throw, so every exception of the read is caught; the result is deterministic.
+        /// </summary>
+        private static T? TryRead<T>(Func<T> read)
         {
-            // The gold currency state is an ordinary legacy state; these are what reading a
-            // missing or malformed one throws.
             try
             {
-                return world.GetGoldCurrency();
+                return read();
             }
-            catch (Exception e) when (
-                e is InvalidOperationException
-                    or InvalidCastException
-                    or KeyNotFoundException
-                    or ArgumentException
-                    or FormatException
-                    or OverflowException
-                    or NullReferenceException)
+            catch (Exception)
             {
-                return null;
+                return default;
             }
         }
 
-        private static ValidatorList ReadValidatorList(ValidatorRepository repository)
+        /// <summary>
+        /// Runs a side job of the rotation; if it throws (a ledger that cannot be read), the
+        /// world is left as it was before the job.
+        /// </summary>
+        private static IWorld TryUpdate(IWorld world, Func<IWorld, IWorld> update)
         {
-            // A malformed list (written before the protected range) reads as empty; the
-            // rotation then writes a list with the new key only.
             try
             {
-                return repository.GetValidatorList();
+                return update(world);
             }
-            catch (Exception e) when (
-                e is InvalidCastException
-                    or KeyNotFoundException
-                    or ArgumentException
-                    or FormatException
-                    or OverflowException
-                    or IndexOutOfRangeException
-                    or NullReferenceException)
+            catch (Exception)
             {
-                return new ValidatorList();
+                return world;
             }
         }
     }

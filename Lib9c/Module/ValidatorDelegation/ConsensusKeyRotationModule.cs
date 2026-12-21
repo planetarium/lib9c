@@ -24,8 +24,8 @@ namespace Nekoyume.Module.ValidatorDelegation
     /// rotation of the operator.</description></item>
     /// <item><description><see cref="RotationCountKey"/> → the number of applied rotations
     /// (<see cref="Integer"/>).</description></item>
-    /// <item><description><see cref="SummaryKey"/> → the summary of the applied rotations of
-    /// the chain: for each rotated operator, its new public key and its reward recipient.
+    /// <item><description><see cref="SummaryKey"/> → the summary of the latest rotation of the
+    /// chain: one element of the operator, its new public key and its reward recipient.
     /// </description></item>
     /// </list>
     /// </para>
@@ -37,9 +37,9 @@ namespace Nekoyume.Module.ValidatorDelegation
     /// empty): the operators and the new consensus addresses of its entries.
     /// </description></item>
     /// <item><description>Without the table (a later regular release): the operators and the
-    /// new consensus addresses in the summary.  The rotation writes the summary over whatever
-    /// is there (keeping only elements that match its table), and the account is protected
-    /// from S, so a forged summary is replaced at F.</description></item>
+    /// new consensus address of the summary's single element.  The rotation writes the summary
+    /// over whatever is there (this entry only), and the account is protected from S, so a
+    /// forged summary is replaced at F.</description></item>
     /// </list>
     /// A value anywhere else is ignored, and every value is read without throwing.
     /// </para>
@@ -222,6 +222,12 @@ namespace Nekoyume.Module.ValidatorDelegation
                     return elements;
                 }
 
+                // The rotation writes a single element; anything else is not its summary.
+                if (items.Count != 1)
+                {
+                    return elements;
+                }
+
                 foreach (var item in items)
                 {
                     if (item is List { Count: 3 } element
@@ -285,31 +291,28 @@ namespace Nekoyume.Module.ValidatorDelegation
         {
             var record = new ValidatorKeyRotationRecord(
                 entry.NewPublicKey, entry.RewardRecipient, revoked: true, height);
-            var count = ReadCount(world);
 
-            // The summary keeps only the elements that are projections of the table (so a
-            // forged element is dropped) of other operators, and this entry's element.
-            var tableElements = ConsensusKeyRotation.Entries
-                .Select(e => (e.Operator, e.NewPublicKey, e.RewardRecipient))
-                .ToHashSet();
-            var summary = world.GetSummary()
-                .Where(e => tableElements.Contains(e) && !e.Operator.Equals(entry.Operator))
-                .Append((entry.Operator, entry.NewPublicKey, entry.RewardRecipient))
-                .Select(e => (IValue)List.Empty
-                    .Add(e.Operator.Bencoded)
-                    .Add(e.NewPublicKey.Format(true))
-                    .Add(e.RewardRecipient.Bencoded));
+            // The count only has to be positive once a rotation is applied; writing it as at
+            // least 1 (instead of adding to what is there) keeps a repeated run in the window
+            // from changing it.
+            var count = Math.Max(ReadCount(world), 1L);
+
+            // The summary is this entry alone: nothing of what is there is kept (an element of
+            // another planet, a repeated element, anything forged before the protected range).
             var summaryValue = List.Empty
                 .Add(SummaryTypeName)
                 .Add(SummaryVersion)
-                .Add(new List(summary));
+                .Add(List.Empty.Add(List.Empty
+                    .Add(entry.Operator.Bencoded)
+                    .Add(entry.NewPublicKey.Format(true))
+                    .Add(entry.RewardRecipient.Bencoded)));
 
             return world.MutateAccount(
                 Addresses.ValidatorConsensusKeyRotation,
                 account => account
                     .SetState(entry.NewConsensusAddress, entry.Operator.Bencoded)
                     .SetState(entry.Operator, record.Bencoded)
-                    .SetState(RotationCountKey, new Integer(count + 1))
+                    .SetState(RotationCountKey, new Integer(count))
                     .SetState(SummaryKey, summaryValue));
         }
 

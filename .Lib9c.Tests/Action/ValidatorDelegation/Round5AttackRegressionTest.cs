@@ -55,14 +55,20 @@ public class Round5AttackRegressionTest : ValidatorDelegationTestBase
         var activation = height + 1;
         using var rotation = Override(activation);
 
-        world = Run(
+        // From S the migration account is protected (ninth round) ...
+        Assert.Throws<InvalidOperationException>(() => Run(
             new RemoveAddressState(new List<(Address, Address)>
             {
                 (Addresses.Migration, MigrationModule.DelegationMigrationHeight),
             }),
             world,
             activation - 1,
-            OldOperator);
+            OldOperator));
+
+        // ... and if it was removed before S, the rotation does not read it.
+        world = world.SetAccount(
+            Addresses.Migration,
+            world.GetAccount(Addresses.Migration).RemoveState(MigrationModule.DelegationMigrationHeight));
         Assert.Null(world.GetDelegationMigrationHeight());
 
         var after = RotateConsensus(RotatePatch(world, activation, Operator), activation, Operator);
@@ -262,14 +268,10 @@ public class Round5AttackRegressionTest : ValidatorDelegationTestBase
         var guildGoldAccount = new Address(Currencies.GuildGold.Hash.ToByteArray());
         var changes = new Func<IWorld, IWorld>[]
         {
-            w => Run(
-                new RemoveAddressState(new List<(Address, Address)>
-                {
-                    (Addresses.Migration, MigrationModule.DelegationMigrationHeight),
-                }),
-                w,
-                index,
-                OldOperator),
+            // Protected from S (ninth round); forged before S here.
+            w => w.SetAccount(
+                Addresses.Migration,
+                w.GetAccount(Addresses.Migration).RemoveState(MigrationModule.DelegationMigrationHeight)),
             w => Run(
                 new RemoveAddressState(new List<(Address, Address)>
                 {

@@ -34,15 +34,23 @@ namespace Nekoyume.ValidatorDelegation
     /// <para>
     /// An entry only takes effect in a block mined by its old or new consensus address
     /// (<see cref="IsMinerOfEntry"/>), so an entry of another planet does nothing.  Within the
-    /// window the rotation is written over whatever the state has: a leaked key that can write
-    /// state before the rotation must not be able to make it skip or fail.
+    /// window the final state is written over whatever the state has, in every block whose
+    /// miner matches: a leaked key that can write state before the rotation must not be able
+    /// to make it skip or fail.
     /// </para>
     /// <para>
-    /// When the table is empty, the rotation code paths behave exactly as before.  Two rules
-    /// of this code apply whatever the table is, from the plugin range that ships it: the state
-    /// patch actions cannot write the protected accounts
-    /// (<see cref="Nekoyume.Module.PatchOperatorModule.ThrowIfProtectedStateTarget"/>), and
-    /// <c>PromoteValidator</c> is refused while the consensus key rotation table is not empty.
+    /// With an empty table and no rotation summary in the state, the rotation code paths
+    /// behave exactly as before, except one rule that applies whatever the table is, from the
+    /// plugin range that ships this code: the state patch actions cannot write the protected
+    /// accounts (<see cref="Nekoyume.Module.PatchOperatorModule.ThrowIfProtectedStateTarget"/>).
+    /// While the table is not empty, or the summary is written (<see cref="IsInEffect"/>),
+    /// <c>PromoteValidator</c> and <c>ValidatorSetOperate</c> are refused and the validator set
+    /// is filtered to the table's (or the summary's) key.
+    /// </para>
+    /// <para>
+    /// A later table must keep every earlier entry and only add new ones (Validate refuses a
+    /// later rotation whose first rotation is missing): with the table the rules recognize
+    /// the table's addresses only, and without it the summary's single latest entry.
     /// </para>
     /// </summary>
     public static class ConsensusKeyRotation
@@ -135,6 +143,19 @@ namespace Nekoyume.ValidatorDelegation
             => miner.Equals(entry.OldPublicKey.Address) || miner.Equals(entry.NewConsensusAddress);
 
         /// <summary>
+        /// Returns <see langword="true"/> if the hard fork's validator rules are in effect on
+        /// the chain of <paramref name="state"/>: the table is not empty, or (a later release
+        /// without the table) the rotation summary is written.  Then no validator can be added
+        /// (<c>PromoteValidator</c>, <c>ValidatorSetOperate</c>) and the set is filtered.
+        /// </summary>
+        /// <param name="state">The state.</param>
+        /// <returns><see langword="true"/> if the rules are in effect.</returns>
+        public static bool IsInEffect(IWorldState state)
+            => Entries.Count > 0
+                || Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule
+                    .GetSummary(state).Count > 0;
+
+        /// <summary>
         /// The consensus keys that may be in the validator set of the block after
         /// <paramref name="blockIndex"/> (written by <c>UpdateValidators</c> at its end), or
         /// <see langword="null"/> not to filter.
@@ -142,8 +163,8 @@ namespace Nekoyume.ValidatorDelegation
         /// <item><description>With the table: for each operator whose entries include the block's
         /// miner (this chain), the old key of its first entry before that entry's height, and
         /// the new key of its latest entry from that height.</description></item>
-        /// <item><description>Without the table (a later release): the new keys of the summary
-        /// written by the rotation, if any.</description></item>
+        /// <item><description>Without the table (a later release): the new key of the summary's
+        /// single element written by the rotation, if any.</description></item>
         /// </list>
         /// The mainnet planets have one validator each, so this keeps a validator planted or
         /// hidden by a leaked state-writing key out of the set for good.

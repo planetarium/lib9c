@@ -68,8 +68,7 @@ namespace Nekoyume.Action.ValidatorDelegation
             // leaked patch operator key could otherwise mint guild gold and promote a validator
             // that outweighs the rotated one.  This also refuses every legitimate promotion on
             // such a chain until a later release changes it.  With neither, nothing changes.
-            if (ConsensusKeyRotation.Entries.Count > 0
-                || context.PreviousState.GetSummary().Count > 0)
+            if (ConsensusKeyRotation.IsInEffect(context.PreviousState))
             {
                 throw new InvalidOperationException(
                     "No validator can be promoted during the consensus key rotation hard fork.");

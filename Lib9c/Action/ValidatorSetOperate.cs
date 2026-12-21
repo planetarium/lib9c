@@ -79,6 +79,16 @@ namespace Nekoyume.Action
 
             CheckPermission(context);
 
+            // The consensus key rotation hard fork: the consensus set is the table's key only
+            // (see UpdateValidators), and an admin key seized before the protected range must
+            // not add a validator to it.  With neither the table nor the rotation summary,
+            // nothing changes.
+            if (Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsInEffect(context.PreviousState))
+            {
+                throw new InvalidOperationException(
+                    "The validator set cannot be operated during the consensus key rotation hard fork.");
+            }
+
             IWorld previousState = context.PreviousState;
             ValidatorSet validatorSet = previousState.GetValidatorSet();
 

@@ -77,7 +77,8 @@ namespace Nekoyume.Module
             Addresses.GuildLumpSumRewardsRecord,
             Addresses.GuildUnbondingSet,
             Addresses.GuildRewardBase,
-            Libplanet.Action.State.ReservedAddresses.ValidatorSetAccount);
+            Libplanet.Action.State.ReservedAddresses.ValidatorSetAccount,
+            Addresses.Migration);
 
         private const string StateTypeName = "patch_operator_rotation";
         private const long StateVersion = 1;

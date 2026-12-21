@@ -70,15 +70,21 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     }
 
     [Fact]
-    public void Execute_WithoutDelegation_Throws()
+    public void Execute_WithoutDelegatee_StillWritesTheRotation()
     {
-        // The migration height is no longer checked (a leaked key could remove it to make the
-        // rotation skip).  A chain without the delegation has no delegatee, so the rotation
-        // throws and the action evaluator reverts it: nothing changes.
+        // Nothing to read (no migration height, no delegatee): the rotation still writes the
+        // final state (record, summary, list and set with the new key at power 1) and skips
+        // the ledger jobs.  It never throws.
         var world = new World(Libplanet.Mocks.MockUtil.MockModernWorldState);
         using var rotation = Override(1L);
 
-        Assert.ThrowsAny<Exception>(() => ExecuteRotate(world, 10L));
+        var result = ExecuteRotate(world, 10L);
+
+        Assert.True(result.IsRevokedValidatorOperator(Operator));
+        Assert.Single(result.GetSummary());
+        Assert.Equal(
+            new Validator(_newKey.PublicKey, System.Numerics.BigInteger.One),
+            Assert.Single(result.GetValidatorSet().Validators));
     }
 
     [Fact]
@@ -253,9 +259,22 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         using var rotation = Override(activation);
         world = ExecuteRotate(world, activation);
 
+        // A later block of the window runs it again and writes the same values.
         var again = ExecuteRotate(world, activation + 1);
 
-        Assert.Same(world, again);
+        Assert.Equal(world.GetValidatorSet(), again.GetValidatorSet());
+        Assert.True(again.TryGetValidatorKeyRotationRecord(Operator, out var record));
+        Assert.True(world.TryGetValidatorKeyRotationRecord(Operator, out var first));
+        Assert.Equal(first, record);
+        Assert.Equal(world.GetSummary(), again.GetSummary());
+        Assert.Equal(
+            world.GetAccount(Addresses.ValidatorConsensusKeyRotation)
+                .GetState(ConsensusKeyRotationModule.RotationCountKey),
+            again.GetAccount(Addresses.ValidatorConsensusKeyRotation)
+                .GetState(ConsensusKeyRotationModule.RotationCountKey));
+        Assert.Equal(
+            new ValidatorRepository(world, new ActionContext()).GetValidatorList().Validators,
+            new ValidatorRepository(again, new ActionContext()).GetValidatorList().Validators);
     }
 
     [Fact]
@@ -385,7 +404,7 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     }
 
     [Fact]
-    public void Execute_KeepsOtherValidators()
+    public void Execute_SetIsTheNewKeyOnly()
     {
         var other = new PrivateKey();
         var world = EnsureValidator(World, out var height);
@@ -400,13 +419,20 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         var activation = height + 1;
         using var rotation = Override(activation);
         var result = ExecuteRotate(world, activation);
-        result = ExecuteUpdateValidators(result, activation);
 
-        var keys = result.GetValidatorSet().Validators.Select(v => v.PublicKey).ToHashSet();
-        Assert.Equal(new HashSet<PublicKey> { _newKey.PublicKey, other.PublicKey }, keys);
+        // The chain's set is the new key only (the mainnet planets have one validator each;
+        // another key, legitimate or planted, is not kept), and the end-block filter keeps it.
         Assert.Equal(
-            ValidatorGold.RawValue,
-            result.GetValidatorSet().GetValidator(_newKey.PublicKey).Power);
+            new Validator(_newKey.PublicKey, ValidatorGold.RawValue),
+            Assert.Single(result.GetValidatorSet().Validators));
+        result = new UpdateValidators().Execute(new ActionContext
+        {
+            PreviousState = result,
+            BlockIndex = activation,
+            Miner = Operator,
+            IsPolicyAction = true,
+        });
+        Assert.Equal(_newKey.PublicKey, Assert.Single(result.GetValidatorSet().Validators).PublicKey);
     }
 
     [Fact]
@@ -979,7 +1005,9 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[] { first, second });
 
         world = ExecuteRotate(world, firstHeight);
-        Assert.Same(world, ExecuteRotate(world, secondHeight - 1));
+
+        // Out of the first window and before the second: nothing (the miner is the new key).
+        Assert.Same(world, ExecuteRotate(world, secondHeight - 1, newerKey.Address));
 
         // Something lands on the operator address between the two rotations.
         world = world.MintAsset(
@@ -1005,10 +1033,11 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         Assert.Equal(Operator, result.ResolveValidatorOperator(_newKey.Address));
         Assert.Equal(Operator, result.ResolveValidatorOperator(newerKey.Address));
         Assert.Equal(secondRecipient, result.GetValidatorRewardRecipient(Operator));
-        Assert.Equal(
-            (Integer)2,
-            result.GetAccountState(Addresses.ValidatorConsensusKeyRotation)
-                .GetState(ConsensusKeyRotationModule.RotationCountKey));
+        // The count only has to be positive (it is no longer added to, so a repeated run in
+        // the window does not change it); the summary holds the latest rotation alone.
+        Assert.True(result.HasAnyValidatorKeyRotation());
+        var summary = Assert.Single(result.GetSummary());
+        Assert.Equal((Operator, newerKey.PublicKey, secondRecipient), summary);
         Assert.Equal(
             secondRecipient,
             repository.GetDelegator(Operator).Metadata.RewardAddress);
