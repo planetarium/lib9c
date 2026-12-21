@@ -392,6 +392,54 @@ namespace Lib9c.Tests.Policy
         }
 
         [Fact]
+        public void Staging_FallsBackToTableWhenStateCannotBeRead()
+        {
+            // When the staging cannot read the next state (it does not hold the chain's lock),
+            // it falls back to the table alone.  The block validation path is not affected.
+            var otherOperatorKey = new PrivateKey();
+            using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
+            {
+                new ConsensusKeyRotation.Entry(
+                    _oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, _recipient, Activation),
+                new ConsensusKeyRotation.Entry(
+                    otherOperatorKey.Address,
+                    otherOperatorKey.PublicKey,
+                    new PrivateKey().PublicKey,
+                    _recipient,
+                    Activation),
+            });
+            var genesis = MakeGenesisBlock(_oldKey);
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
+            var anyone = new PrivateKey().Address;
+            ConsensusKeyRotationPolicy.NextStateCache Broken() =>
+                new (() => throw new InvalidOperationException("state root is missing"));
+
+            BlockCommit? lastCommit = null;
+            for (var i = 1L; i < Activation - 1; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
+            }
+
+            // Next block F - 1: nothing is scheduled yet.
+            var cache = Broken();
+            Assert.False(ConsensusKeyRotationPolicy.ShouldNotStage(chain, _oldKey.Address, cache));
+            Assert.True(cache.Failed);
+
+            // Next block F: the table schedules both operators.  Without the state the other
+            // planet's operator cannot be told apart, so it is rejected too (staging only).
+            lastCommit = AppendBlock(chain, lastCommit, _oldKey);
+            Assert.True(ConsensusKeyRotationPolicy.ShouldNotStage(chain, _oldKey.Address, Broken()));
+            Assert.True(ConsensusKeyRotationPolicy.ShouldNotStage(
+                chain, otherOperatorKey.Address, Broken()));
+            Assert.False(ConsensusKeyRotationPolicy.ShouldNotStage(chain, anyone, Broken()));
+
+            // With the state, only this chain's operator.
+            Assert.True(ConsensusKeyRotationPolicy.ShouldNotStage(chain, _oldKey.Address));
+            Assert.False(ConsensusKeyRotationPolicy.ShouldNotStage(chain, otherOperatorKey.Address));
+        }
+
+        [Fact]
         public void PluginEvaluator_MatchesChainAcrossActivation()
         {
             // The nodes evaluate blocks with the plugin (PluginActionEvaluator through PAEV),

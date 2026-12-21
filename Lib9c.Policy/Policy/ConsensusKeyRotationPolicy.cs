@@ -1,9 +1,11 @@
 #nullable enable
+using System;
 using Libplanet.Action.State;
 using Libplanet.Blockchain;
 using Libplanet.Crypto;
 using Nekoyume.Module.ValidatorDelegation;
 using Nekoyume.ValidatorDelegation;
+using Serilog;
 
 namespace Nekoyume.Blockchain.Policy
 {
@@ -83,14 +85,42 @@ namespace Nekoyume.Blockchain.Policy
         internal static bool ShouldNotStage(
             BlockChain blockChain, Address signer, NextStateCache cache)
         {
-            if (blockChain.Count == 0 || cache.State is not { } state)
+            if (blockChain.Count == 0)
             {
                 return false;
             }
 
             long nextIndex = blockChain.Tip.Index + 1;
-            return state.IsRevokedValidatorOperator(signer)
-                || ConsensusKeyRotation.IsScheduledRevokedSigner(signer, nextIndex, () => state);
+            if (cache.State is { } state)
+            {
+                return state.IsRevokedValidatorOperator(signer)
+                    || IsScheduled(() => ConsensusKeyRotation.IsScheduledRevokedSigner(
+                        signer, nextIndex, () => state));
+            }
+
+            // The state could not be read (see NextStateCache): fall back to the table alone,
+            // without checking that the operator is a validator of this chain.  This rejects at
+            // least what the table schedules (possibly an operator of another planet too), and
+            // only for staging; the block validation reads the state and fails on its own.
+            return cache.Failed
+                && IsScheduled(() => ConsensusKeyRotation.IsScheduledOperator(signer, nextIndex));
+        }
+
+        /// <summary>
+        /// Evaluates a table rule.  A table that cannot be loaded (a type initialization
+        /// failure, e.g. a malformed hex value) must not stop the staging of every transaction;
+        /// it is reported at start-up by <c>BlockPolicySource.ReportRotationTableProblem</c>.
+        /// </summary>
+        private static bool IsScheduled(Func<bool> rule)
+        {
+            try
+            {
+                return rule();
+            }
+            catch (TypeInitializationException)
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -111,27 +141,51 @@ namespace Nekoyume.Blockchain.Policy
         }
 
         /// <summary>
-        /// Reads the state the next block is evaluated on once, on first use.
+        /// Reads the state the next block is evaluated on once, on first use.  Used only by the
+        /// staging paths: an exception while reading the state (e.g. a state root missing from
+        /// the store) is logged and remembered in <see cref="Failed"/> instead of thrown, so that
+        /// the staging falls back to the table rule.
         /// </summary>
         internal sealed class NextStateCache
         {
-            private readonly BlockChain _blockChain;
-            private bool _read;
+            private readonly Func<IWorldState?> _read;
+            private bool _done;
             private IWorldState? _state;
 
             public NextStateCache(BlockChain blockChain)
+                : this(() => GetStateForNextBlock(blockChain))
             {
-                _blockChain = blockChain;
             }
+
+            internal NextStateCache(Func<IWorldState?> read)
+            {
+                _read = read;
+            }
+
+            /// <summary>
+            /// Whether reading the state threw.
+            /// </summary>
+            public bool Failed { get; private set; }
 
             public IWorldState? State
             {
                 get
                 {
-                    if (!_read)
+                    if (!_done)
                     {
-                        _state = GetStateForNextBlock(_blockChain);
-                        _read = true;
+                        _done = true;
+                        try
+                        {
+                            _state = _read();
+                        }
+                        catch (Exception e)
+                        {
+                            Failed = true;
+                            Log.Warning(
+                                e,
+                                "[ConsensusKeyRotation] Could not read the next state for " +
+                                "staging; using the rotation table alone.");
+                        }
                     }
 
                     return _state;
