@@ -60,6 +60,9 @@ namespace Lib9c.Tests.ValidatorDelegation
             Assert.Equal(
                 PinnedOperatorTable,
                 RotationTableDump.DescribeOperators(PatchOperatorRotation.DefaultTable));
+            Assert.Equal(
+                RotationTableDump.Fingerprint(PinnedTable.Concat(PinnedOperatorTable).ToList()),
+                RotationTableDump.Fingerprint(AllDefaultLines()));
         }
 
         [Fact]
@@ -134,9 +137,6 @@ namespace Lib9c.Tests.ValidatorDelegation
             Assert.Equal(3, RotationTableDump.Verify(lines, fingerprint, false).Count);
             Assert.Single(RotationTableDump.Verify(lines, new string('0', 64), true));
             Assert.Empty(RotationTableDump.Verify(Array.Empty<string>(), null, false));
-            Assert.Equal(
-                RotationTableDump.Fingerprint(Array.Empty<string>()),
-                RotationTableDump.Fingerprint(AllDefaultLines()));
 
             // Operator lines are judged too.
             var operatorLines = RotationTableDump.DescribeOperators(new[]

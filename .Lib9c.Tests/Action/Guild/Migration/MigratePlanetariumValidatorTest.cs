@@ -92,11 +92,13 @@ namespace Lib9c.Tests.Action.Guild.Migration
                     validatorKey.Address,
                     Currencies.Mead * 1);
 
-            world = new PromoteValidator(validatorKey, toDelegate).Execute(new ActionContext
+            var promoteContext = new ActionContext
             {
                 PreviousState = world,
                 Signer = validatorKey.Address,
-            });
+            };
+            world = Lib9c.Tests.ValidatorDelegation.RotationTableScope.WithoutTable(
+                () => new PromoteValidator(validatorKey, toDelegate).Execute(promoteContext));
 
             world = new MakeGuild(validatorKey.Address).Execute(new ActionContext
             {
