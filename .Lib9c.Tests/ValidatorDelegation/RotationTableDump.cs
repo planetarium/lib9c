@@ -41,6 +41,8 @@ namespace Lib9c.Tests.ValidatorDelegation
 
         private const string TableTypeName = "Nekoyume.ValidatorDelegation.ConsensusKeyRotation";
 
+        private const string OperatorTableTypeName = "Nekoyume.Action.PatchOperatorRotation";
+
         /// <summary>
         /// Judges a dumped table: its fingerprint must be <paramref name="expectedFingerprint"/>
         /// (if given), and it must not have a value of the internal network (unless
@@ -54,8 +56,28 @@ namespace Lib9c.Tests.ValidatorDelegation
         /// <returns>The problems; empty if the table passes.</returns>
         public static IReadOnlyList<string> Verify(
             IReadOnlyList<string> lines, string? expectedFingerprint, bool allowInternal)
+            => Verify(lines, expectedFingerprint, allowInternal, hasOperatorTable: true);
+
+        /// <inheritdoc cref="Verify(IReadOnlyList{string}, string?, bool)"/>
+        /// <param name="lines">The entries from <see cref="Dump(string)"/>.</param>
+        /// <param name="expectedFingerprint">The expected fingerprint, or
+        /// <see langword="null"/>.</param>
+        /// <param name="allowInternal">Whether the internal network's values, and an artifact
+        /// built before the patch operator rotation table, are allowed.</param>
+        /// <param name="hasOperatorTable">Whether the artifact has the patch operator rotation
+        /// table.  A mainnet artifact without it would keep the leaked operator.</param>
+        public static IReadOnlyList<string> Verify(
+            IReadOnlyList<string> lines,
+            string? expectedFingerprint,
+            bool allowInternal,
+            bool hasOperatorTable)
         {
             var problems = new List<string>();
+            if (!hasOperatorTable && !allowInternal)
+            {
+                problems.Add("the patch operator rotation table is absent (an older build)");
+            }
+
             var fingerprint = Fingerprint(lines);
             if (!string.IsNullOrEmpty(expectedFingerprint)
                 && !string.Equals(
@@ -85,7 +107,19 @@ namespace Lib9c.Tests.ValidatorDelegation
         /// <param name="path">A plugin zip, a directory that has <c>Lib9c.dll</c>, or the path
         /// of a <c>Lib9c.dll</c>.</param>
         /// <returns>The entries in the canonical form of <see cref="Describe"/>.</returns>
-        public static IReadOnlyList<string> Dump(string path)
+        public static IReadOnlyList<string> Dump(string path) => Dump(path, out _);
+
+        /// <summary>
+        /// Reads the tables of the artifact at <paramref name="path"/>: the consensus key
+        /// rotation entries (<see cref="Describe"/>), then the patch operator rotation entries
+        /// (<see cref="DescribeOperators"/>).
+        /// </summary>
+        /// <param name="path">A plugin zip, a directory that has <c>Lib9c.dll</c>, or the path
+        /// of a <c>Lib9c.dll</c>.</param>
+        /// <param name="hasOperatorTable">Whether the artifact has the patch operator rotation
+        /// table at all (artifacts built before it do not).</param>
+        /// <returns>The entry lines.</returns>
+        public static IReadOnlyList<string> Dump(string path, out bool hasOperatorTable)
         {
             string? extracted = null;
             try
@@ -113,7 +147,7 @@ namespace Lib9c.Tests.ValidatorDelegation
                     throw new FileNotFoundException("Lib9c.dll is not in the artifact.", lib9c);
                 }
 
-                return DumpIsolated(directory, lib9c);
+                return DumpIsolated(directory, lib9c, out hasOperatorTable);
             }
             finally
             {
@@ -151,6 +185,31 @@ namespace Lib9c.Tests.ValidatorDelegation
         }
 
         /// <summary>
+        /// Formats patch operator rotation entries in a canonical form, one line per entry in
+        /// table order, prefixed with <c>patch-operator</c>.
+        /// </summary>
+        /// <param name="entries">The entries.</param>
+        /// <returns>The lines.</returns>
+        public static IReadOnlyList<string> DescribeOperators(IEnumerable entries)
+        {
+            var lines = new List<string>();
+            foreach (var entry in entries)
+            {
+                var type = entry!.GetType();
+                object Get(string name) => type.GetProperty(name)?.GetValue(entry)
+                    ?? throw new InvalidOperationException($"The entry has no {name}.");
+
+                lines.Add(
+                    $"patch-operator chain={Get("ChainValidator")} " +
+                    $"old={Get("OldOperator")} " +
+                    $"new={Get("NewOperator")} " +
+                    $"activation={Get("ActivationHeight")}");
+            }
+
+            return lines;
+        }
+
+        /// <summary>
         /// The SHA-256 of the lines joined by <c>\n</c>, in lowercase hex.  Two artifacts with
         /// the same fingerprint have the same table.
         /// </summary>
@@ -180,9 +239,12 @@ namespace Lib9c.Tests.ValidatorDelegation
         /// fingerprint and the entries.
         /// </summary>
         /// <param name="path">The artifact.</param>
-        /// <param name="lines">The entries from <see cref="Dump"/>.</param>
+        /// <param name="lines">The entries from <see cref="Dump(string)"/>.</param>
+        /// <param name="hasOperatorTable">Whether the artifact has the patch operator rotation
+        /// table.</param>
         /// <returns>The report.</returns>
-        public static string Report(string path, IReadOnlyList<string> lines)
+        public static string Report(
+            string path, IReadOnlyList<string> lines, bool hasOperatorTable = true)
         {
             var builder = new StringBuilder();
             builder.AppendLine($"artifact: {Path.GetFullPath(path)}");
@@ -192,6 +254,11 @@ namespace Lib9c.Tests.ValidatorDelegation
             }
 
             builder.AppendLine($"entries: {lines.Count}");
+            if (!hasOperatorTable)
+            {
+                builder.AppendLine("patch-operator table: absent (built before it)");
+            }
+
             builder.AppendLine($"table fingerprint: {Fingerprint(lines)}");
             foreach (var line in lines)
             {
@@ -201,23 +268,35 @@ namespace Lib9c.Tests.ValidatorDelegation
             return builder.ToString();
         }
 
-        private static IReadOnlyList<string> DumpIsolated(string directory, string lib9c)
+        private static IReadOnlyList<string> DumpIsolated(
+            string directory, string lib9c, out bool hasOperatorTable)
         {
             var context = new DirectoryLoadContext(directory);
             try
             {
                 var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(lib9c));
-                var type = assembly.GetType(TableTypeName, throwOnError: true)!;
-                var property = type.GetProperty(
-                    "Entries", BindingFlags.Public | BindingFlags.Static)
-                    ?? throw new InvalidOperationException("The table has no Entries.");
-                var entries = (IEnumerable)property.GetValue(null)!;
-                return Describe(entries);
+                var lines = Describe(ReadEntries(assembly.GetType(TableTypeName, throwOnError: true)!))
+                    .ToList();
+                var operatorType = assembly.GetType(OperatorTableTypeName, throwOnError: false);
+                hasOperatorTable = operatorType is not null;
+                if (operatorType is not null)
+                {
+                    lines.AddRange(DescribeOperators(ReadEntries(operatorType)));
+                }
+
+                return lines;
             }
             finally
             {
                 context.Unload();
             }
+        }
+
+        private static IEnumerable ReadEntries(Type type)
+        {
+            var property = type.GetProperty("Entries", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new InvalidOperationException($"{type} has no Entries.");
+            return (IEnumerable)property.GetValue(null)!;
         }
 
         private static string PublicKeyHex(object publicKey)

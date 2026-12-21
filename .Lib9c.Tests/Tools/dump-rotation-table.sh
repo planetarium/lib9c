@@ -17,12 +17,17 @@
 #
 # Modes:
 #   without --expect   dump only: prints the report and exits 0 (also for internal values).
-#   --expect <fp>      judge: exits non-zero if the table fingerprint is not <fp>, or if a
+#   --expect <fp>      judge: exits non-zero if the table fingerprint is not <fp>, if a
 #                      value of the internal network (its new public keys or reward
-#                      recipients) is in the table.  Use it for every mainnet artifact, the
-#                      zip and the image's Lib9c.dll alike.
-#   --allow-internal   with --expect, for an internal artifact: only the fingerprint is
-#                      judged.
+#                      recipients) is in the tables, or if the artifact has no patch operator
+#                      rotation table (built before it).  Use it for every mainnet artifact,
+#                      the zip and the image's Lib9c.dll alike.
+#   --allow-internal   with --expect, for an internal (or older) artifact: only the
+#                      fingerprint is judged.
+#
+# Two tables are dumped: the validator consensus key rotation entries ("operator=...") and
+# the patch operator rotation entries ("patch-operator chain=... old=... new=...").  The
+# fingerprint covers both.
 #
 # The report has the artifact's sha256, the number of entries, the table fingerprint (the
 # sha256 of the entry lines), one line per entry (operator, old and new public keys, reward
@@ -46,7 +51,7 @@ while [[ $# -gt 0 ]]; do
     --allow-internal)
       allow_internal=1; shift ;;
     -h|--help)
-      sed -n '2,35p' "$0"; exit 0 ;;
+      sed -n '2,40p' "$0"; exit 0 ;;
     *)
       args+=("$1"); shift ;;
   esac

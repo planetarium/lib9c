@@ -5,6 +5,7 @@ namespace Lib9c.Tests.ValidatorDelegation
     using System.Collections.Generic;
     using System.IO;
     using System.Linq;
+    using Nekoyume.Action;
     using Nekoyume.ValidatorDelegation;
     using Xunit;
     using Xunit.Abstractions;
@@ -29,6 +30,17 @@ namespace Lib9c.Tests.ValidatorDelegation
         {
         };
 
+        /// <summary>
+        /// The pinned patch operator rotation table of this branch, in the form of
+        /// <see cref="RotationTableDump.DescribeOperators"/>.  Change it only together with
+        /// <c>PatchOperatorRotation.DefaultEntries</c>.
+        /// </summary>
+        /// <remarks>The new operator is not decided yet, so the table is empty.  The internal
+        /// network's operator values are to be added to the internal values later.</remarks>
+        private static readonly string[] PinnedOperatorTable =
+        {
+        };
+
         private readonly ITestOutputHelper _output;
 
         public ConsensusKeyRotationTableTest(ITestOutputHelper output)
@@ -43,9 +55,17 @@ namespace Lib9c.Tests.ValidatorDelegation
         }
 
         [Fact]
+        public void DefaultOperatorTable_MatchesPinnedTable()
+        {
+            Assert.Equal(
+                PinnedOperatorTable,
+                RotationTableDump.DescribeOperators(PatchOperatorRotation.DefaultTable));
+        }
+
+        [Fact]
         public void DefaultTable_HasNoInternalNetworkValue()
         {
-            var lines = RotationTableDump.Describe(ConsensusKeyRotation.DefaultTable);
+            var lines = AllDefaultLines();
             foreach (var value in RotationTableDump.InternalNetworkValues)
             {
                 Assert.DoesNotContain(
@@ -58,6 +78,8 @@ namespace Lib9c.Tests.ValidatorDelegation
         public void DefaultTable_IsConsistent()
         {
             ConsensusKeyRotation.Validate(ConsensusKeyRotation.DefaultTable.ToArray());
+            PatchOperatorRotation.Validate(PatchOperatorRotation.DefaultTable.ToArray());
+            Assert.Null(PatchOperatorRotation.CheckDefaultTable());
         }
 
         [Fact]
@@ -87,9 +109,10 @@ namespace Lib9c.Tests.ValidatorDelegation
             // load context; it must give the same table as the one loaded in this process.
             var lib9c = typeof(ConsensusKeyRotation).Assembly.Location;
 
-            var dumped = RotationTableDump.Dump(lib9c);
+            var dumped = RotationTableDump.Dump(lib9c, out var hasOperatorTable);
 
-            Assert.Equal(RotationTableDump.Describe(ConsensusKeyRotation.DefaultTable), dumped);
+            Assert.True(hasOperatorTable);
+            Assert.Equal(AllDefaultLines(), dumped);
             _output.WriteLine(RotationTableDump.Report(lib9c, dumped));
         }
 
@@ -110,8 +133,22 @@ namespace Lib9c.Tests.ValidatorDelegation
             Assert.Empty(RotationTableDump.Verify(Array.Empty<string>(), null, false));
             Assert.Equal(
                 RotationTableDump.Fingerprint(Array.Empty<string>()),
-                RotationTableDump.Fingerprint(
-                    RotationTableDump.Describe(ConsensusKeyRotation.DefaultTable)));
+                RotationTableDump.Fingerprint(AllDefaultLines()));
+
+            // Operator lines are judged too.
+            var operatorLines = RotationTableDump.DescribeOperators(new[]
+            {
+                new PatchOperatorRotation.Entry(
+                    new Libplanet.Crypto.PrivateKey().Address,
+                    PatchTableSheet.Operator,
+                    new Libplanet.Crypto.Address("0x39d493363CB6eD88f96235Feb699Edf76020F749"),
+                    1),
+            });
+            Assert.Single(RotationTableDump.Verify(operatorLines, null, false));
+
+            // An older artifact without the operator table fails unless allowed.
+            Assert.Single(RotationTableDump.Verify(Array.Empty<string>(), null, false, false));
+            Assert.Empty(RotationTableDump.Verify(Array.Empty<string>(), null, true, false));
         }
 
         /// <summary>
@@ -134,8 +171,8 @@ namespace Lib9c.Tests.ValidatorDelegation
                 return;
             }
 
-            var lines = RotationTableDump.Dump(artifact);
-            var report = RotationTableDump.Report(artifact, lines);
+            var lines = RotationTableDump.Dump(artifact, out var hasOperatorTable);
+            var report = RotationTableDump.Report(artifact, lines, hasOperatorTable);
             var verify = Environment.GetEnvironmentVariable("LIB9C_ROTATION_TABLE_VERIFY") == "1";
             IReadOnlyList<string> problems = Array.Empty<string>();
             if (verify)
@@ -143,7 +180,8 @@ namespace Lib9c.Tests.ValidatorDelegation
                 problems = RotationTableDump.Verify(
                     lines,
                     Environment.GetEnvironmentVariable("LIB9C_ROTATION_TABLE_EXPECT"),
-                    Environment.GetEnvironmentVariable("LIB9C_ROTATION_TABLE_ALLOW_INTERNAL") == "1");
+                    Environment.GetEnvironmentVariable("LIB9C_ROTATION_TABLE_ALLOW_INTERNAL") == "1",
+                    hasOperatorTable);
                 report += problems.Count == 0
                     ? "verdict: PASS\n"
                     : "verdict: FAIL\n" + string.Concat(problems.Select(p => $"  - {p}\n"));
@@ -156,5 +194,10 @@ namespace Lib9c.Tests.ValidatorDelegation
             _output.WriteLine(report);
             Assert.Empty(problems);
         }
+
+        private static List<string> AllDefaultLines()
+            => RotationTableDump.Describe(ConsensusKeyRotation.DefaultTable)
+                .Concat(RotationTableDump.DescribeOperators(PatchOperatorRotation.DefaultTable))
+                .ToList();
     }
 }
