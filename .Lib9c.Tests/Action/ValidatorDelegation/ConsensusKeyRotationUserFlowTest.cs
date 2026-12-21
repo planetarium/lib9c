@@ -65,7 +65,7 @@ public class ConsensusKeyRotationUserFlowTest
         using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
         {
             new ConsensusKeyRotation.Entry(
-                _oldKey.PublicKey, _newKey.PublicKey, _recipient, activation),
+                _oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, _recipient, activation),
         });
         world = new RotateValidatorConsensusKey().Execute(new ActionContext
         {
@@ -186,7 +186,7 @@ public class ConsensusKeyRotationUserFlowTest
         using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
         {
             new ConsensusKeyRotation.Entry(
-                _oldKey.PublicKey, _newKey.PublicKey, _recipient, activation),
+                _oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, _recipient, activation),
         });
         world = new RotateValidatorConsensusKey().Execute(new ActionContext
         {

@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using Bencodex.Types;
 using Libplanet.Action.State;
+using Libplanet.Common;
 using Libplanet.Crypto;
 using Libplanet.Types.Assets;
 using Libplanet.Types.Blocks;
@@ -639,52 +640,52 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         var recipient = new PrivateKey().Address;
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _oldKey.PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, _oldKey.PublicKey, recipient, 1),
         }));
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, _oldKey.Address, 1),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, _oldKey.Address, 1),
         }));
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, _newKey.Address, 1),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, _newKey.Address, 1),
         }));
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, recipient, 0),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, recipient, 0),
         }));
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, recipient, 1),
-            new ConsensusKeyRotation.Entry(_newKey.PublicKey, new PrivateKey().PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(_newKey.Address, _newKey.PublicKey, new PrivateKey().PublicKey, recipient, 1),
         }));
 
         // A new key that is another entry's old key.
         var otherOld = new PrivateKey();
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, otherOld.PublicKey, recipient, 1),
-            new ConsensusKeyRotation.Entry(otherOld.PublicKey, new PrivateKey().PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, otherOld.PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(otherOld.Address, otherOld.PublicKey, new PrivateKey().PublicKey, recipient, 1),
         }));
 
         // A reward recipient that is another entry's operator or new consensus address.
         var otherNew = new PrivateKey();
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, otherOld.Address, 1),
-            new ConsensusKeyRotation.Entry(otherOld.PublicKey, otherNew.PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, otherOld.Address, 1),
+            new ConsensusKeyRotation.Entry(otherOld.Address, otherOld.PublicKey, otherNew.PublicKey, recipient, 1),
         }));
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, otherNew.Address, 1),
-            new ConsensusKeyRotation.Entry(otherOld.PublicKey, otherNew.PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, otherNew.Address, 1),
+            new ConsensusKeyRotation.Entry(otherOld.Address, otherOld.PublicKey, otherNew.PublicKey, recipient, 1),
         }));
 
         // Consistent entries of two planets sharing a recipient.
         ConsensusKeyRotation.Validate(new[]
         {
-            new ConsensusKeyRotation.Entry(_oldKey.PublicKey, _newKey.PublicKey, recipient, 1),
-            new ConsensusKeyRotation.Entry(otherOld.PublicKey, otherNew.PublicKey, recipient, 2),
+            new ConsensusKeyRotation.Entry(_oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, recipient, 1),
+            new ConsensusKeyRotation.Entry(otherOld.Address, otherOld.PublicKey, otherNew.PublicKey, recipient, 2),
         });
     }
 
@@ -729,18 +730,220 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     [Fact]
     public void Entry_FromHex()
     {
+        var operatorAddress = new PrivateKey().Address;
         var entry = ConsensusKeyRotation.Entry.FromHex(
+            operatorAddress.ToString(),
             _oldKey.PublicKey.ToHex(true),
             _newKey.PublicKey.ToHex(true),
             _recipient.ToHex(),
             123L);
 
+        Assert.Equal(operatorAddress, entry.Operator);
         Assert.Equal(_oldKey.PublicKey, entry.OldPublicKey);
         Assert.Equal(_newKey.PublicKey, entry.NewPublicKey);
         Assert.Equal(_recipient, entry.RewardRecipient);
         Assert.Equal(123L, entry.ActivationHeight);
-        Assert.Equal(_oldKey.Address, entry.Operator);
         Assert.Equal(_newKey.Address, entry.NewConsensusAddress);
+    }
+
+    [Fact]
+    public void Validate_ChainedRotationsOfOneOperator()
+    {
+        var recipient = new PrivateKey().Address;
+        var newerKey = new PrivateKey();
+        var first = new ConsensusKeyRotation.Entry(
+            Operator, _oldKey.PublicKey, _newKey.PublicKey, recipient, 10);
+        var secondHeight = 10 + ConsensusKeyRotation.ActivationWindow + 1;
+
+        // The second rotation starts from the first one's new key, after its window.
+        ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(
+                Operator, _newKey.PublicKey, newerKey.PublicKey, recipient, secondHeight),
+            first,
+        });
+
+        // It does not start from the previous new key.
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            first,
+            new ConsensusKeyRotation.Entry(
+                Operator, _oldKey.PublicKey, newerKey.PublicKey, recipient, secondHeight),
+        }));
+
+        // The windows overlap.
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            first,
+            new ConsensusKeyRotation.Entry(
+                Operator, _newKey.PublicKey, newerKey.PublicKey, recipient, secondHeight - 1),
+        }));
+
+        // It goes back to a key used before.
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            first,
+            new ConsensusKeyRotation.Entry(
+                Operator, _newKey.PublicKey, _oldKey.PublicKey, recipient, secondHeight),
+        }));
+
+        // An operator address that is another entry's new consensus address.
+        var other = new PrivateKey();
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            first,
+            new ConsensusKeyRotation.Entry(
+                _newKey.Address, other.PublicKey, newerKey.PublicKey, recipient, 1),
+        }));
+    }
+
+    [Fact]
+    public void Execute_SecondRotation_ChainsFromPreviousKey()
+    {
+        // A second rotation of the same operator: the key to replace is the first rotation's
+        // new key, whose address is not the operator address.
+        var world = EnsureValidator(World, out var height);
+        var newerKey = new PrivateKey();
+        var secondRecipient = new PrivateKey().Address;
+        var firstHeight = height + 1;
+        var secondHeight = firstHeight + ConsensusKeyRotation.ActivationWindow + 1;
+        var first = new ConsensusKeyRotation.Entry(
+            Operator, _oldKey.PublicKey, _newKey.PublicKey, _recipient, firstHeight);
+        var second = new ConsensusKeyRotation.Entry(
+            Operator, _newKey.PublicKey, newerKey.PublicKey, secondRecipient, secondHeight);
+        using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[] { first, second });
+
+        world = ExecuteRotate(world, firstHeight);
+        Assert.Same(world, ExecuteRotate(world, secondHeight - 1));
+
+        // Something lands on the operator address between the two rotations.
+        world = world.MintAsset(
+            new ActionContext { BlockIndex = secondHeight - 1 }, Operator, NCG * 3);
+        var result = ExecuteRotate(world, secondHeight);
+
+        var repository = new ValidatorRepository(result, new ActionContext());
+        var delegatee = repository.GetDelegatee(Operator);
+        Assert.Equal(newerKey.PublicKey, delegatee.PublicKey);
+        Assert.Equal(
+            newerKey.PublicKey,
+            Assert.Single(repository.GetValidatorList().Validators).PublicKey);
+        Assert.Equal(
+            newerKey.PublicKey,
+            Assert.Single(result.GetValidatorSet().Validators).PublicKey);
+
+        // The record holds the latest rotation; both aliases resolve to the operator.
+        Assert.True(result.TryGetValidatorKeyRotationRecord(Operator, out var record));
+        Assert.Equal(
+            new ValidatorKeyRotationRecord(newerKey.PublicKey, secondRecipient, true, secondHeight),
+            record);
+        Assert.True(result.IsRevokedValidatorOperator(Operator));
+        Assert.Equal(Operator, result.ResolveValidatorOperator(_newKey.Address));
+        Assert.Equal(Operator, result.ResolveValidatorOperator(newerKey.Address));
+        Assert.Equal(secondRecipient, result.GetValidatorRewardRecipient(Operator));
+        Assert.Equal(
+            (Integer)2,
+            result.GetAccountState(Addresses.ValidatorConsensusKeyRotation)
+                .GetState(ConsensusKeyRotationModule.RotationCountKey));
+        Assert.Equal(
+            secondRecipient,
+            repository.GetDelegator(Operator).Metadata.RewardAddress);
+        var guildDelegator = new GuildRepository(result, new ActionContext())
+            .GetDelegator(Operator);
+        Assert.Equal(secondRecipient, guildDelegator.Metadata.RewardAddress);
+        Assert.Equal(NCG * 0, result.GetBalance(Operator, NCG));
+        Assert.Equal(NCG * 3, result.GetBalance(secondRecipient, NCG));
+
+        // Infractions of the rotated-out keys are ignored; those of the current key count.
+        var lastCommit = CreateLastCommit(newerKey, secondHeight);
+        foreach (var rotatedOut in new[] { _oldKey, _newKey })
+        {
+            var evidence = CreateDuplicateVoteEvidence(rotatedOut, secondHeight);
+            var slashed = ExecuteSlash(result, secondHeight + 1, evidence, lastCommit);
+            Assert.False(new ValidatorRepository(slashed, new ActionContext())
+                .GetDelegatee(Operator).Tombstoned);
+        }
+
+        var current = ExecuteSlash(
+            result,
+            secondHeight + 1,
+            CreateDuplicateVoteEvidence(newerKey, secondHeight),
+            lastCommit);
+        Assert.True(new ValidatorRepository(current, new ActionContext())
+            .GetDelegatee(Operator).Tombstoned);
+    }
+
+    [Fact]
+    public void Execute_SecondRotation_WithoutFirst_DoesNothing()
+    {
+        // The second entry alone (e.g. the first one never happened on this chain): the
+        // delegatee does not have the entry's old key, so nothing happens.
+        var world = EnsureValidator(World, out var height);
+        var activation = height + 1;
+        using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
+        {
+            new ConsensusKeyRotation.Entry(
+                Operator, _newKey.PublicKey, new PrivateKey().PublicKey, _recipient, activation),
+        });
+
+        Assert.Same(world, ExecuteRotate(world, activation));
+    }
+
+    [Fact]
+    public void SetValidatorKeyRotation_RejectsInconsistentState()
+    {
+        var world = EnsureValidator(World, out var height);
+        var first = new ConsensusKeyRotation.Entry(
+            Operator, _oldKey.PublicKey, _newKey.PublicKey, _recipient, height);
+        world = world.SetValidatorKeyRotation(first, height);
+
+        // A later rotation that does not start from the recorded key.
+        Assert.Throws<InvalidOperationException>(() => world.SetValidatorKeyRotation(
+            new ConsensusKeyRotation.Entry(
+                Operator, _oldKey.PublicKey, new PrivateKey().PublicKey, _recipient, height + 1),
+            height + 1));
+
+        // A new consensus address that is already in the state.
+        var other = new PrivateKey();
+        Assert.Throws<InvalidOperationException>(() => world.SetValidatorKeyRotation(
+            new ConsensusKeyRotation.Entry(
+                other.Address, other.PublicKey, _newKey.PublicKey, new PrivateKey().Address, 1),
+            height + 1));
+
+        // An operator that is a consensus address of another rotation.
+        Assert.Throws<InvalidOperationException>(() => world.SetValidatorKeyRotation(
+            new ConsensusKeyRotation.Entry(
+                _newKey.Address,
+                new PrivateKey().PublicKey,
+                new PrivateKey().PublicKey,
+                new PrivateKey().Address,
+                1),
+            height + 1));
+    }
+
+    [Fact]
+    public void Record_DecodesTheFirstFormat()
+    {
+        // The internal network already holds records written by the first version of the
+        // rotation.  The encoding must stay readable: pin it byte by byte.
+        var key = new PrivateKey(ByteUtil.ParseHex(
+            "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"));
+        var recipient = new Address("0x39d493363CB6eD88f96235Feb699Edf76020F749");
+        var compressed = key.PublicKey.Format(true);
+        var expected = new List<byte>();
+        expected.AddRange(System.Text.Encoding.ASCII.GetBytes("lu22:validator_key_rotationi1e33:"));
+        expected.AddRange(compressed);
+        expected.AddRange(System.Text.Encoding.ASCII.GetBytes("20:"));
+        expected.AddRange(recipient.ToByteArray());
+        expected.AddRange(System.Text.Encoding.ASCII.GetBytes("ti12427323ee"));
+
+        var codec = new Bencodex.Codec();
+        var decoded = new ValidatorKeyRotationRecord((List)codec.Decode(expected.ToArray()));
+
+        Assert.Equal(key.PublicKey, decoded.NewPublicKey);
+        Assert.Equal(recipient, decoded.RewardRecipient);
+        Assert.True(decoded.Revoked);
+        Assert.Equal(12427323L, decoded.RotatedHeight);
+        Assert.Equal(expected.ToArray(), codec.Encode(decoded.Bencoded));
     }
 
     private static IWorld ExecuteRotate(IWorld world, long blockIndex)
@@ -785,7 +988,7 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         => ConsensusKeyRotation.OverrideEntriesForTesting(new[]
         {
             new ConsensusKeyRotation.Entry(
-                _oldKey.PublicKey, _newKey.PublicKey, _recipient, activationHeight),
+                _oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, _recipient, activationHeight),
         });
 
     private IWorld EnsureValidator(IWorld world, out long height)

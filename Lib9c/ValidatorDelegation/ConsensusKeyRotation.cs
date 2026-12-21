@@ -16,10 +16,15 @@ namespace Nekoyume.ValidatorDelegation
     /// Each <see cref="Entry"/> replaces the consensus public key of a validator whose key
     /// has been compromised (<see cref="Entry.OldPublicKey"/>) with a new one
     /// (<see cref="Entry.NewPublicKey"/>) at <see cref="Entry.ActivationHeight"/>.
-    /// The validator keeps its operator address (<see cref="Entry.Operator"/>, which is the
-    /// address of the old public key) and its whole delegation ledger, while every reward
-    /// that used to be paid to the operator address is paid to
-    /// <see cref="Entry.RewardRecipient"/> instead.
+    /// The validator keeps its operator address (<see cref="Entry.Operator"/>) and its whole
+    /// delegation ledger, while every reward that used to be paid to the operator address is
+    /// paid to <see cref="Entry.RewardRecipient"/> instead.
+    /// </para>
+    /// <para>
+    /// The operator address is an explicit field of an entry.  For the first rotation of a
+    /// validator it is the address of the old public key, but a later rotation of the same
+    /// validator replaces a key whose address is not the operator address, so the operator
+    /// cannot be derived from the old public key.
     /// </para>
     /// <para>
     /// The block <c>F = ActivationHeight</c> executes the rotation at the very beginning of
@@ -27,9 +32,8 @@ namespace Nekoyume.ValidatorDelegation
     /// so the validator set for the block <c>F + 1</c> already contains the new key.
     /// </para>
     /// <para>
-    /// Entries are distinguished by their old public key, so a single table can hold entries
-    /// for every planet: an entry only takes effect on the chain whose validator has the old
-    /// public key.
+    /// An entry only takes effect on the chain whose validator delegatee at the operator
+    /// address has the old public key, so an entry of another planet does nothing.
     /// </para>
     /// <para>
     /// When the table is empty, every code path behaves exactly as before.
@@ -47,7 +51,13 @@ namespace Nekoyume.ValidatorDelegation
         public const long ActivationWindow = 3600L;
 
         // NOTE: Put the actual rotation entries here (compressed public keys in hex).
-        // e.g. Entry.FromHex("03...old", "02...new", "0x...reward recipient", 12345678L),
+        // e.g. Entry.FromHex(
+        //          "0x...operator", "03...old", "02...new", "0x...reward recipient", 12345678L),
+        //
+        // When this table changes, update the pinned copy in
+        // .Lib9c.Tests/ValidatorDelegation/ConsensusKeyRotationTableTest.cs in the same commit,
+        // and check the table of the built artifact with
+        // .Lib9c.Tests/Tools/dump-rotation-table.sh before releasing it.
         //
         // WARNING:
         // - Never remove or edit an entry once it has been released.  Re-executing past blocks
@@ -65,6 +75,12 @@ namespace Nekoyume.ValidatorDelegation
         /// The rotation entries in effect.
         /// </summary>
         public static IReadOnlyList<Entry> Entries => OverriddenEntries.Value ?? DefaultEntries;
+
+        /// <summary>
+        /// The built-in table, regardless of <see cref="OverrideEntriesForTesting"/>.
+        /// <b>For tests only</b>: the pinned table test compares it with a fixed copy.
+        /// </summary>
+        internal static IReadOnlyList<Entry> DefaultTable => DefaultEntries;
 
         /// <summary>
         /// Overrides <see cref="Entries"/> in the current asynchronous control flow.
@@ -139,14 +155,18 @@ namespace Nekoyume.ValidatorDelegation
 
         /// <summary>
         /// Checks the consistency of the given entries.
+        /// <para>
+        /// The entries of one operator form a chain ordered by the activation height: each
+        /// later entry starts from the new public key of the previous one, and the activation
+        /// windows do not overlap.  Every public key of every chain is distinct, every operator
+        /// and new consensus address is distinct, and a reward recipient is none of them.
+        /// </para>
         /// </summary>
         /// <param name="entries">The entries to check.</param>
         /// <exception cref="ArgumentException">Thrown when the entries are not consistent.
         /// </exception>
         public static void Validate(IReadOnlyCollection<Entry> entries)
         {
-            var publicKeys = new HashSet<PublicKey>();
-            var addresses = new HashSet<Address>();
             foreach (var entry in entries)
             {
                 if (entry.OldPublicKey.Equals(entry.NewPublicKey))
@@ -160,22 +180,65 @@ namespace Nekoyume.ValidatorDelegation
                     throw new ArgumentException(
                         $"The activation height must be positive: {entry.ActivationHeight}.");
                 }
+            }
 
-                // Every old and new public key must be distinct across all entries.
-                if (!publicKeys.Add(entry.OldPublicKey) || !publicKeys.Add(entry.NewPublicKey))
+            var publicKeys = new HashSet<PublicKey>();
+            var addresses = new HashSet<Address>();
+            var chains = entries
+                .GroupBy(entry => entry.Operator)
+                .Select(group => group.OrderBy(entry => entry.ActivationHeight).ToList());
+            foreach (var chain in chains)
+            {
+                if (!addresses.Add(chain[0].Operator))
                 {
                     throw new ArgumentException(
-                        "A public key is duplicated across entries: " +
-                        $"{entry.OldPublicKey}, {entry.NewPublicKey}.");
+                        $"An operator address is duplicated: {chain[0].Operator}.");
                 }
 
-                // Every operator and new consensus address must be distinct across entries
-                // so that the rotation state never has overlapping keys.
-                if (!addresses.Add(entry.Operator) || !addresses.Add(entry.NewConsensusAddress))
+                if (!publicKeys.Add(chain[0].OldPublicKey))
                 {
                     throw new ArgumentException(
-                        "An operator or a new consensus address is duplicated: " +
-                        $"{entry.Operator}, {entry.NewConsensusAddress}.");
+                        $"A public key is duplicated across entries: {chain[0].OldPublicKey}.");
+                }
+
+                for (var i = 0; i < chain.Count; i++)
+                {
+                    var entry = chain[i];
+                    if (i > 0)
+                    {
+                        var previous = chain[i - 1];
+                        if (!entry.OldPublicKey.Equals(previous.NewPublicKey))
+                        {
+                            throw new ArgumentException(
+                                $"A later rotation of the operator {entry.Operator} must start " +
+                                $"from the previous new public key {previous.NewPublicKey}.");
+                        }
+
+                        // Disjoint windows, so that a rotation and the next one of the same
+                        // operator never run in the same block.
+                        if (entry.ActivationHeight - previous.ActivationHeight <= ActivationWindow)
+                        {
+                            throw new ArgumentException(
+                                $"The rotations of the operator {entry.Operator} must be more " +
+                                $"than {ActivationWindow} blocks apart.");
+                        }
+                    }
+
+                    if (!publicKeys.Add(entry.NewPublicKey))
+                    {
+                        throw new ArgumentException(
+                            "A public key is duplicated across entries: " +
+                            $"{entry.NewPublicKey}.");
+                    }
+
+                    // Every operator and new consensus address must be distinct so that the
+                    // rotation state never has overlapping keys.
+                    if (!addresses.Add(entry.NewConsensusAddress))
+                    {
+                        throw new ArgumentException(
+                            "An operator or a new consensus address is duplicated: " +
+                            $"{entry.NewConsensusAddress}.");
+                    }
                 }
             }
 
@@ -195,24 +258,23 @@ namespace Nekoyume.ValidatorDelegation
         /// <summary>
         /// An entry of the rotation table.
         /// </summary>
-        /// <param name="OldPublicKey">The compromised consensus public key.  Its address is the
-        /// operator address of the validator.</param>
+        /// <param name="Operator">The operator address of the validator, which is kept after
+        /// the rotation.  For the first rotation of a validator it is the address of
+        /// <paramref name="OldPublicKey"/>; for a later rotation it is not.</param>
+        /// <param name="OldPublicKey">The consensus public key to replace (the compromised
+        /// one).  The rotation only happens if the operator's delegatee has this key.</param>
         /// <param name="NewPublicKey">The new consensus public key.</param>
         /// <param name="RewardRecipient">The address that receives every reward of the
         /// operator after the rotation.</param>
         /// <param name="ActivationHeight">The height of the block that executes the rotation.
         /// The new key signs from the next block.</param>
         public sealed record Entry(
+            Address Operator,
             PublicKey OldPublicKey,
             PublicKey NewPublicKey,
             Address RewardRecipient,
             long ActivationHeight)
         {
-            /// <summary>
-            /// The operator address of the validator, which is kept after the rotation.
-            /// </summary>
-            public Address Operator => OldPublicKey.Address;
-
             /// <summary>
             /// The address of the new consensus public key.
             /// </summary>
@@ -221,17 +283,20 @@ namespace Nekoyume.ValidatorDelegation
             /// <summary>
             /// Creates an <see cref="Entry"/> from hexadecimal strings.
             /// </summary>
+            /// <param name="operatorHex">The operator address in hex.</param>
             /// <param name="oldPublicKeyHex">The compressed old public key in hex.</param>
             /// <param name="newPublicKeyHex">The compressed new public key in hex.</param>
             /// <param name="rewardRecipientHex">The reward recipient address in hex.</param>
             /// <param name="activationHeight">The activation height.</param>
             /// <returns>The created entry.</returns>
             public static Entry FromHex(
+                string operatorHex,
                 string oldPublicKeyHex,
                 string newPublicKeyHex,
                 string rewardRecipientHex,
                 long activationHeight)
                 => new Entry(
+                    new Address(operatorHex),
                     PublicKey.FromHex(oldPublicKeyHex),
                     PublicKey.FromHex(newPublicKeyHex),
                     new Address(rewardRecipientHex),

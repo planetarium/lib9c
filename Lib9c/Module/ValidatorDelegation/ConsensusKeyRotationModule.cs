@@ -15,9 +15,12 @@ namespace Nekoyume.Module.ValidatorDelegation
     /// The account has three kinds of keys:
     /// <list type="bullet">
     /// <item><description>A new consensus address → the operator address
-    /// (<see cref="Binary"/>, an alias).</description></item>
+    /// (<see cref="Binary"/>, an alias).  After a second rotation of the same operator both
+    /// new consensus addresses keep their aliases, so the votes of the previous key (the last
+    /// commit of the block before the second rotation) are still resolved.</description></item>
     /// <item><description>An operator address → its
-    /// <see cref="ValidatorKeyRotationRecord"/> (<see cref="List"/>).</description></item>
+    /// <see cref="ValidatorKeyRotationRecord"/> (<see cref="List"/>), which holds the latest
+    /// rotation of the operator.</description></item>
     /// <item><description><see cref="RotationCountKey"/> → the number of applied rotations
     /// (<see cref="Integer"/>).</description></item>
     /// </list>
@@ -104,6 +107,24 @@ namespace Nekoyume.Module.ValidatorDelegation
                 && record.Revoked;
 
         /// <summary>
+        /// Returns <see langword="true"/> if the given consensus address belongs to a rotated
+        /// validator but is not the address of its current consensus key, i.e. the address of a
+        /// rotated-out key.  An infraction (null vote or duplicate vote evidence) made with such
+        /// a key must not punish the operator.
+        /// </summary>
+        /// <param name="worldState">The world state.</param>
+        /// <param name="consensusAddress">The address of the consensus key of the infraction.
+        /// </param>
+        /// <returns><see langword="true"/> if the key has been rotated out.</returns>
+        public static bool IsRotatedOutConsensusAddress(
+            this IWorldState worldState, Address consensusAddress)
+        {
+            var operatorAddress = worldState.ResolveValidatorOperator(consensusAddress);
+            return worldState.TryGetValidatorKeyRotationRecord(operatorAddress, out var record)
+                && !record.NewPublicKey.Address.Equals(consensusAddress);
+        }
+
+        /// <summary>
         /// Returns <see langword="true"/> if the given address appears in the rotation state,
         /// either as a rotated operator or as a new consensus address.
         /// </summary>
@@ -151,23 +172,45 @@ namespace Nekoyume.Module.ValidatorDelegation
         /// <summary>
         /// Records a rotation: the alias from the new consensus address to the operator,
         /// the record of the operator, and the rotation count.
+        /// <para>
+        /// A later rotation of an operator that has already been rotated replaces its record
+        /// (the record must hold the entry's old public key as its new public key) and adds
+        /// the alias of the new consensus address; the alias of the previous key stays.  The
+        /// operator stays revoked.
+        /// </para>
         /// </summary>
         /// <param name="world">The world.</param>
         /// <param name="entry">The rotation entry.</param>
         /// <param name="height">The height of the block that executes the rotation.</param>
         /// <returns>The world with the rotation recorded.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the operator or the new
-        /// consensus address already appears in the rotation state.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the new consensus address or
+        /// the reward recipient already appears in the rotation state, or when the operator
+        /// appears in it other than as the record of the previous rotation of the entry.
+        /// </exception>
         public static IWorld SetValidatorKeyRotation(
             this IWorld world, ConsensusKeyRotation.Entry entry, long height)
         {
-            if (world.IsValidatorKeyRotationAddress(entry.Operator)
-                || world.IsValidatorKeyRotationAddress(entry.NewConsensusAddress)
+            if (world.IsValidatorKeyRotationAddress(entry.NewConsensusAddress)
                 || world.IsValidatorKeyRotationAddress(entry.RewardRecipient))
             {
                 throw new InvalidOperationException(
-                    "The rotation state already has the operator, the new consensus address " +
-                    "or the reward recipient.");
+                    "The rotation state already has the new consensus address or the reward " +
+                    "recipient.");
+            }
+
+            if (world.TryGetValidatorKeyRotationRecord(entry.Operator, out var previous))
+            {
+                if (!previous.NewPublicKey.Equals(entry.OldPublicKey))
+                {
+                    throw new InvalidOperationException(
+                        "The operator has been rotated to a key other than the entry's old " +
+                        "public key.");
+                }
+            }
+            else if (world.IsValidatorKeyRotationAddress(entry.Operator))
+            {
+                throw new InvalidOperationException(
+                    "The operator address is a consensus address of another rotation.");
             }
 
             var record = new ValidatorKeyRotationRecord(

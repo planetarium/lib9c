@@ -51,9 +51,9 @@ namespace Nekoyume.Action.ValidatorDelegation
 
             foreach (var abstain in abstainsToSlash)
             {
-                // An infraction of a revoked (rotated-out) consensus key must not punish the
-                // operator, which keeps the same address.
-                if (world.IsRevokedValidatorOperator(abstain.Address))
+                // An infraction of a rotated-out consensus key must not punish the operator,
+                // which keeps its address.
+                if (world.IsRotatedOutConsensusAddress(abstain.Address))
                 {
                     continue;
                 }
@@ -85,9 +85,9 @@ namespace Nekoyume.Action.ValidatorDelegation
                             throw new Exception("Evidence height is greater than block index.");
                         }
 
-                        // An evidence made with a revoked (rotated-out) consensus key must not
-                        // tombstone the operator, which keeps the same address.
-                        if (world.IsRevokedValidatorOperator(e.TargetAddress))
+                        // An evidence made with a rotated-out consensus key must not tombstone
+                        // the operator, which keeps its address.
+                        if (world.IsRotatedOutConsensusAddress(e.TargetAddress))
                         {
                             break;
                         }

@@ -350,7 +350,7 @@ namespace Lib9c.Tests.Policy
             using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
             {
                 new ConsensusKeyRotation.Entry(
-                    otherOperatorKey.PublicKey, new PrivateKey().PublicKey, _recipient, 1L),
+                    otherOperatorKey.Address, otherOperatorKey.PublicKey, new PrivateKey().PublicKey, _recipient, 1L),
             });
             var genesis = MakeGenesisBlock(_oldKey);
             using var testChain = new TestChain(genesis);
@@ -446,7 +446,7 @@ namespace Lib9c.Tests.Policy
             => ConsensusKeyRotation.OverrideEntriesForTesting(new[]
             {
                 new ConsensusKeyRotation.Entry(
-                    _oldKey.PublicKey, _newKey.PublicKey, _recipient, Activation),
+                    _oldKey.Address, _oldKey.PublicKey, _newKey.PublicKey, _recipient, Activation),
             });
 
         private Transaction MakeOperatorTransaction(BlockChain chain, Block genesis)
