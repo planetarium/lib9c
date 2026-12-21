@@ -154,11 +154,61 @@ namespace Nekoyume.ValidatorDelegation
         }
 
         /// <summary>
+        /// Returns <see langword="true"/> if <paramref name="signer"/> is the operator of an
+        /// entry whose activation height is <paramref name="blockIndex"/> or lower, without
+        /// checking the state.  A fallback of the staging rule when the state cannot be read;
+        /// <b>not a block validity rule</b>.
+        /// </summary>
+        /// <param name="signer">The signer of the transaction.</param>
+        /// <param name="blockIndex">The index of the block that would include the
+        /// transaction.</param>
+        /// <returns><see langword="true"/> if the table schedules the signer's revocation.
+        /// </returns>
+        public static bool IsScheduledOperator(Address signer, long blockIndex)
+            => Entries.Any(entry =>
+                blockIndex >= entry.ActivationHeight && entry.Operator.Equals(signer));
+
+        /// <summary>
+        /// Checks the built-in table without throwing, so that a node can report a broken table
+        /// loudly at start-up (see <c>BlockPolicySource</c>) instead of failing on it.
+        /// <para>
+        /// The table is not validated in the type initializer on purpose: a type initialization
+        /// failure would make every use of this class throw (the rotation action in every
+        /// block, the staging of every transaction), turning a wrong table into a stopped node.
+        /// A wrong entry does nothing at worst (its old key does not match), and the release
+        /// checks (<c>ConsensusKeyRotationTableTest</c>, <c>dump-rotation-table.sh --expect</c>)
+        /// are where a wrong table must be caught.
+        /// </para>
+        /// </summary>
+        /// <returns>The problem of the built-in table, or <see langword="null"/> if it is
+        /// consistent.</returns>
+        public static string? CheckDefaultTable() => Check(DefaultEntries);
+
+        /// <summary>
+        /// Checks the given entries without throwing.
+        /// </summary>
+        /// <param name="entries">The entries to check.</param>
+        /// <returns>The problem, or <see langword="null"/> if the entries are consistent.
+        /// </returns>
+        public static string? Check(IReadOnlyCollection<Entry> entries)
+        {
+            try
+            {
+                Validate(entries);
+                return null;
+            }
+            catch (ArgumentException e)
+            {
+                return e.Message;
+            }
+        }
+
+        /// <summary>
         /// Checks the consistency of the given entries.
         /// <para>
         /// The entries of one operator form a chain ordered by the activation height: each
         /// later entry starts from the new public key of the previous one, and the activation
-        /// windows do not overlap.  Every public key of every chain is distinct, every operator
+        /// windows do not overlap.  The first entry replaces the key of the operator address.  Every public key of every chain is distinct, every operator
         /// and new consensus address is distinct, and a reward recipient is none of them.
         /// </para>
         /// </summary>
@@ -193,6 +243,17 @@ namespace Nekoyume.ValidatorDelegation
                 {
                     throw new ArgumentException(
                         $"An operator address is duplicated: {chain[0].Operator}.");
+                }
+
+                // The first rotation of a validator replaces the key whose address is the
+                // operator address (a validator is promoted with its operator key).  A typo in
+                // either value would otherwise make the entry silently not apply at F, and the
+                // chain would stop at F + 1 when only the new key signs.
+                if (!chain[0].Operator.Equals(chain[0].OldPublicKey.Address))
+                {
+                    throw new ArgumentException(
+                        $"The first rotation of the operator {chain[0].Operator} must replace " +
+                        $"the key of the operator address, not {chain[0].OldPublicKey}.");
                 }
 
                 if (!publicKeys.Add(chain[0].OldPublicKey))

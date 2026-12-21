@@ -74,6 +74,26 @@ namespace Lib9c.Tests.ValidatorDelegation
         }
 
         [Fact]
+        public void CheckDefaultTable_ReportsWithoutThrowing()
+        {
+            Assert.Null(ConsensusKeyRotation.CheckDefaultTable());
+            var key = new Libplanet.Crypto.PrivateKey();
+            var problem = ConsensusKeyRotation.Check(new[]
+            {
+                new ConsensusKeyRotation.Entry(
+                    new Libplanet.Crypto.PrivateKey().Address,
+                    key.PublicKey,
+                    new Libplanet.Crypto.PrivateKey().PublicKey,
+                    new Libplanet.Crypto.PrivateKey().Address,
+                    1),
+            });
+            Assert.Contains("first rotation", problem);
+
+            // Called when a node builds its policy; it only logs.
+            Nekoyume.Blockchain.Policy.BlockPolicySource.ReportRotationTableProblem();
+        }
+
+        [Fact]
         public void Dump_ReadsTheBuiltLib9c()
         {
             // The dump tool reads the table of the Lib9c.dll next to the tests in an isolated

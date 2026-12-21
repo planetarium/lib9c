@@ -922,12 +922,37 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         }));
 
         // An operator address that is another entry's new consensus address.
-        var other = new PrivateKey();
         Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
         {
             first,
             new ConsensusKeyRotation.Entry(
-                _newKey.Address, other.PublicKey, newerKey.PublicKey, recipient, 1),
+                _newKey.Address, _newKey.PublicKey, newerKey.PublicKey, recipient, 1),
+        }));
+    }
+
+    [Fact]
+    public void Validate_FirstRotationReplacesTheOperatorKey()
+    {
+        var recipient = new PrivateKey().Address;
+
+        // A typo in the operator address or in the old key: the entry would never apply.
+        var e = Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(
+                new PrivateKey().Address, _oldKey.PublicKey, _newKey.PublicKey, recipient, 1),
+        }));
+        Assert.Contains("first rotation", e.Message);
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(
+                Operator, new PrivateKey().PublicKey, _newKey.PublicKey, recipient, 1),
+        }));
+
+        // A later rotation alone (without the first one) is rejected for the same reason.
+        Assert.Throws<ArgumentException>(() => ConsensusKeyRotation.Validate(new[]
+        {
+            new ConsensusKeyRotation.Entry(
+                Operator, _newKey.PublicKey, new PrivateKey().PublicKey, recipient, 1),
         }));
     }
 
@@ -1009,17 +1034,24 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     [Fact]
     public void Execute_SecondRotation_WithoutFirst_DoesNothing()
     {
-        // The second entry alone (e.g. the first one never happened on this chain): the
-        // delegatee does not have the entry's old key, so nothing happens.
+        // The first rotation missed its window on this chain: the delegatee still has the old
+        // key, not the second entry's old key, so the second entry does nothing either.
         var world = EnsureValidator(World, out var height);
-        var activation = height + 1;
+        var firstHeight = height + 1;
+        var secondHeight = firstHeight + ConsensusKeyRotation.ActivationWindow + 1;
         using var rotation = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
         {
             new ConsensusKeyRotation.Entry(
-                Operator, _newKey.PublicKey, new PrivateKey().PublicKey, _recipient, activation),
+                Operator, _oldKey.PublicKey, _newKey.PublicKey, _recipient, firstHeight),
+            new ConsensusKeyRotation.Entry(
+                Operator,
+                _newKey.PublicKey,
+                new PrivateKey().PublicKey,
+                _recipient,
+                secondHeight),
         });
 
-        Assert.Same(world, ExecuteRotate(world, activation));
+        Assert.Same(world, ExecuteRotate(world, secondHeight));
     }
 
     [Fact]

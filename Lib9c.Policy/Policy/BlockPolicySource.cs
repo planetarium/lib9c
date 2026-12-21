@@ -12,6 +12,8 @@ using Libplanet.Types.Tx;
 using Nekoyume.Action;
 using Nekoyume.Action.Loader;
 using Nekoyume.Action.ValidatorDelegation;
+using Nekoyume.ValidatorDelegation;
+using Serilog;
 
 #if UNITY_EDITOR || UNITY_STANDALONE
 using UniRx;
@@ -133,6 +135,7 @@ namespace Nekoyume.Blockchain.Policy
             var data = TestbedHelper.LoadData<TestbedCreateAvatar>("TestbedCreateAvatar");
              return new DebugPolicy();
 #else
+            ReportRotationTableProblem();
             maxTransactionsBytesPolicy = maxTransactionsBytesPolicy
                 ?? MaxTransactionsBytesPolicy.Default;
             minTransactionsPerBlockPolicy = minTransactionsPerBlockPolicy
@@ -167,6 +170,28 @@ namespace Nekoyume.Blockchain.Policy
                 getMaxTransactionsPerBlock: maxTransactionsPerBlockPolicy.Getter,
                 getMaxTransactionsPerSignerPerBlock: maxTransactionsPerSignerPerBlockPolicy.Getter);
 #endif
+        }
+
+        /// <summary>
+        /// Logs an error if the built-in consensus key rotation table is inconsistent or cannot
+        /// be loaded (e.g. a malformed hex value).  It never throws: the block validity rules do
+        /// not depend on the table, and a node must not stop because of it.
+        /// </summary>
+        internal static void ReportRotationTableProblem()
+        {
+            try
+            {
+                if (ConsensusKeyRotation.CheckDefaultTable() is { } problem)
+                {
+                    Log.Error(
+                        "[ConsensusKeyRotation] The built-in rotation table is invalid: {Problem}",
+                        problem);
+                }
+            }
+            catch (Exception e)
+            {
+                Log.Error(e, "[ConsensusKeyRotation] The built-in rotation table cannot be loaded.");
+            }
         }
 
         // TODO: Remove BlockChain.GetNextWorldState() from below method.
