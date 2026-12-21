@@ -89,6 +89,34 @@ namespace Lib9c.Tests.ValidatorDelegation
 
             if (!allowInternal)
             {
+                // Every chain of the consensus key table must rotate its patch operator once in
+                // this hard fork: exactly one patch-operator line per consensus operator, and
+                // none for another chain.
+                var operators = lines
+                    .Where(line => line.StartsWith("operator=", StringComparison.Ordinal))
+                    .Select(line => Field(line, "operator"))
+                    .Distinct()
+                    .ToList();
+                var chains = lines
+                    .Where(line => line.StartsWith("patch-operator ", StringComparison.Ordinal))
+                    .Select(line => Field(line, "chain"))
+                    .ToList();
+                foreach (var op in operators)
+                {
+                    var count = chains.Count(c => c == op);
+                    if (count != 1)
+                    {
+                        problems.Add(
+                            $"the chain of {op} has {count} patch-operator entries, not 1");
+                    }
+                }
+
+                foreach (var chain in chains.Distinct().Where(c => !operators.Contains(c)))
+                {
+                    problems.Add(
+                        $"a patch-operator entry for {chain} has no consensus key rotation");
+                }
+
                 foreach (var value in InternalNetworkValues)
                 {
                     if (lines.Any(line => line.Contains(value, StringComparison.OrdinalIgnoreCase)))
@@ -203,6 +231,8 @@ namespace Lib9c.Tests.ValidatorDelegation
                     $"patch-operator chain={Get("ChainValidator")} " +
                     $"old={Get("OldOperator")} " +
                     $"new={Get("NewOperator")} " +
+                    $"admin={Get("AdminAddress")} " +
+                    $"admin-valid-until={Get("AdminValidUntil")} " +
                     $"activation={Get("ActivationHeight")}");
             }
 
@@ -291,6 +321,13 @@ namespace Lib9c.Tests.ValidatorDelegation
                 context.Unload();
             }
         }
+
+        private static string Field(string line, string name)
+            => line.Split(' ')
+                .Select(token => token.Split('=', 2))
+                .Where(pair => pair.Length == 2 && pair[0] == name)
+                .Select(pair => pair[1])
+                .FirstOrDefault() ?? string.Empty;
 
         private static IEnumerable ReadEntries(Type type)
         {

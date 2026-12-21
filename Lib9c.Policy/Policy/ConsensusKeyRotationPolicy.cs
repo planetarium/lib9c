@@ -101,7 +101,7 @@ namespace Nekoyume.Blockchain.Policy
                     || IsScheduled(() => ConsensusKeyRotation.IsScheduledRevokedSigner(
                         signer, nextIndex, () => state))
                     || IsScheduled(() => PatchOperatorRotation.IsScheduledRevokedSigner(
-                        signer, nextIndex, () => state));
+                        signer, nextIndex, blockChain.Tip.Miner));
             }
 
             // The state could not be read (see NextStateCache): fall back to the table alone,

@@ -124,6 +124,9 @@ namespace Nekoyume.Action
 
             foreach (var (accountAddress, targetAddress, state) in States)
             {
+                // The patch operator key may be leaked: it must not forge a rotation, the admin
+                // state or a validator / delegation ledger.
+                PatchOperatorModule.ThrowIfProtectedStateTarget(accountAddress, targetAddress);
                 var account = states.GetAccount(accountAddress);
                 var existingState = account.GetState(targetAddress);
                 if (existingState is not null)

@@ -11,24 +11,33 @@ namespace Lib9c.Tests.Action
     using Nekoyume.Action;
     using Nekoyume.Model.State;
     using Nekoyume.Module;
+    using Nekoyume.ValidatorDelegation;
     using Xunit;
 
     /// <summary>
     /// The patch operator rotation: the address that skips the admin permission check of the
     /// table / state patch actions changes from <see cref="PatchTableSheet.Operator"/> to the
-    /// entry's new operator in the block that executes <see cref="RotatePatchOperator"/>.
+    /// entry's new operator, and the admin state is rewritten, in the block that executes
+    /// <see cref="RotatePatchOperator"/>.  The old operator key is assumed leaked: it could
+    /// write any state before the rotation, so the attack tests forge such states.
     /// </summary>
     public class PatchOperatorRotationTest : ValidatorDelegationTestBase
     {
         private const string TableName = "TestTable";
+        private const long AdminValidUntil = 20_000_000L;
 
         private static readonly Address OldOperator = PatchTableSheet.Operator;
 
         private readonly PrivateKey _validatorKey = new PrivateKey();
+        private readonly PrivateKey _newConsensusKey = new PrivateKey();
+        private readonly Address _recipient = new PrivateKey().Address;
         private readonly Address _newOperator = new PrivateKey().Address;
         private readonly Address _admin = new PrivateKey().Address;
+        private readonly Address _attacker = new PrivateKey().Address;
 
         private static Address Sheet => Addresses.TableSheet.Derive(TableName);
+
+        private Address Validator => _validatorKey.Address;
 
         [Fact]
         public void EmptyTable_KeepsTheOldOperator()
@@ -37,7 +46,7 @@ namespace Lib9c.Tests.Action
                 Array.Empty<PatchOperatorRotation.Entry>());
             var world = Setup(out var height, adminValidUntil: 1);
 
-            Assert.Same(world, ExecuteRotate(world, height + 100));
+            Assert.Same(world, ExecuteRotate(world, height + 100, Validator));
             Assert.Equal(OldOperator, world.GetPatchOperator());
 
             // The old operator still skips the (expired) admin policy, the new one does not.
@@ -52,7 +61,7 @@ namespace Lib9c.Tests.Action
             var activation = height + 10;
             using var rotation = Override(activation);
 
-            Assert.Same(world, ExecuteRotate(world, activation - 1));
+            Assert.Same(world, ExecuteRotate(world, activation - 1, Validator));
             Assert.Equal("patched", Patch(world, activation - 1, OldOperator).GetSheetCsv(Sheet));
             Assert.Throws<PermissionDeniedException>(
                 () => Patch(world, activation - 1, _newOperator));
@@ -61,16 +70,16 @@ namespace Lib9c.Tests.Action
         [Fact]
         public void FromActivation_OnlyTheNewOperatorPatches()
         {
-            // The activation is at 13; the admin policy expires at 30.
-            var world = Setup(out var height, adminValidUntil: 30);
+            var world = Setup(out var height, adminValidUntil: long.MaxValue);
             var activation = height + 10;
             using var rotation = Override(activation);
 
-            world = ExecuteRotate(world, activation);
+            world = ExecuteRotate(world, activation, Validator);
 
             Assert.Equal(_newOperator, world.GetPatchOperator());
             Assert.True(world.IsRevokedPatchOperator(OldOperator));
             Assert.False(world.IsRevokedPatchOperator(_newOperator));
+            AssertAdminState(world);
 
             // In the activation block itself and later, the old operator is an ordinary signer.
             foreach (var index in new[] { activation, activation + 1 })
@@ -81,12 +90,12 @@ namespace Lib9c.Tests.Action
 
             // The new operator skips an expired admin policy, as the old one did.
             Assert.Equal(
-                "patched", Patch(world, activation + 1000, _newOperator).GetSheetCsv(Sheet));
+                "patched", Patch(world, AdminValidUntil + 1, _newOperator).GetSheetCsv(Sheet));
             Assert.Throws<PolicyExpiredException>(
-                () => Patch(world, activation + 1000, OldOperator));
+                () => Patch(world, AdminValidUntil + 1, OldOperator));
 
             // Applied once.
-            Assert.Same(world, ExecuteRotate(world, activation + 1));
+            Assert.Same(world, ExecuteRotate(world, activation + 1, _newConsensusKey.Address));
         }
 
         [Fact]
@@ -96,7 +105,7 @@ namespace Lib9c.Tests.Action
             var activation = height + 1;
             using var rotation = Override(activation);
             var before = world;
-            var after = ExecuteRotate(world, activation);
+            var after = ExecuteRotate(world, activation, Validator);
 
             var account = new PrivateKey().Address;
             var target = new PrivateKey().Address;
@@ -121,27 +130,207 @@ namespace Lib9c.Tests.Action
 
             foreach (var create in actions)
             {
-                // Before: the old operator skips the check, the new one is denied.
                 Run(create(), before, activation - 1, OldOperator);
                 Assert.ThrowsAny<Exception>(() => Run(create(), before, activation - 1, _newOperator));
-
-                // After: the other way round.
                 Run(create(), after, activation, _newOperator);
                 Assert.ThrowsAny<Exception>(() => Run(create(), after, activation, OldOperator));
             }
         }
 
         [Fact]
-        public void EntryOfAnotherChain_DoesNothing()
+        public void StatePatches_CannotWriteProtectedAccounts()
+        {
+            // Even the operator (before or after the rotation) cannot forge a rotation record,
+            // the admin state, a validator, the consensus set or a delegation ledger.
+            var world = Setup(out var height, adminValidUntil: long.MaxValue);
+            var targets = new List<(Address Account, Address Target)>
+            {
+                (Addresses.PatchOperatorRotation, PatchOperatorModule.CurrentKey),
+                (Addresses.PatchOperatorRotation, _newOperator),
+                (Addresses.ValidatorConsensusKeyRotation, Validator),
+                (Addresses.ValidatorDelegatee, Validator),
+                (Addresses.ValidatorList, Validator),
+                (Addresses.GuildDelegatorMetadata, Validator),
+                (ReservedAddresses.ValidatorSetAccount, ReservedAddresses.ValidatorSetAccount),
+                (ReservedAddresses.LegacyAccount, AdminState.Address),
+            };
+
+            foreach (var (account, target) in targets)
+            {
+                Assert.Throws<InvalidOperationException>(() => Run(
+                    new SetAddressState(new List<(Address, Address, IValue)>
+                    {
+                        (account, target, (Text)"forged"),
+                    }),
+                    world,
+                    height,
+                    OldOperator));
+                Assert.Throws<InvalidOperationException>(() => Run(
+                    new SetAddressStateCompressed(new List<(Address, Address, IValue)>
+                    {
+                        (account, target, (Text)"forged"),
+                    }),
+                    world,
+                    height,
+                    OldOperator));
+                Assert.Throws<InvalidOperationException>(() => Run(
+                    new RemoveAddressState(new List<(Address, Address)> { (account, target) }),
+                    world,
+                    height,
+                    OldOperator));
+            }
+
+            // Other accounts are still writable by the operator.
+            Run(
+                new SetAddressState(new List<(Address, Address, IValue)>
+                {
+                    (new PrivateKey().Address, new PrivateKey().Address, (Text)"ok"),
+                }),
+                world,
+                height,
+                OldOperator);
+        }
+
+        /// <summary>
+        /// A: the old operator puts itself (or anyone) in the record before F.
+        /// </summary>
+        [Fact]
+        public void AttackA_PreemptedRecord_IsOverwritten()
         {
             var world = Setup(out var height, adminValidUntil: long.MaxValue);
-            using var rotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
-            {
-                new PatchOperatorRotation.Entry(
-                    new PrivateKey().Address, OldOperator, _newOperator, height + 1),
-            });
+            var activation = height + 1;
+            using var rotation = Override(activation);
+            world = Forge(world, PatchOperatorModule.CurrentKey, ForgedRecord(OldOperator, _attacker));
+            Assert.Equal(_attacker, world.GetPatchOperator());
 
-            Assert.Same(world, ExecuteRotate(world, height + 1));
+            world = ExecuteRotate(world, activation, Validator);
+
+            Assert.Equal(_newOperator, world.GetPatchOperator());
+            Assert.Throws<PermissionDeniedException>(() => Patch(world, activation, _attacker));
+            Assert.Equal("patched", Patch(world, activation, _newOperator).GetSheetCsv(Sheet));
+        }
+
+        /// <summary>
+        /// B: the old operator marks the new operator revoked before F.
+        /// </summary>
+        [Fact]
+        public void AttackB_RevokedNewOperator_IsCleared()
+        {
+            var world = Setup(out var height, adminValidUntil: long.MaxValue);
+            var activation = height + 1;
+            using var rotation = Override(activation);
+            world = Forge(world, _newOperator, new Integer(1));
+
+            world = ExecuteRotate(world, activation, Validator);
+
+            Assert.False(world.IsRevokedPatchOperator(_newOperator));
+            Assert.True(world.IsRevokedPatchOperator(OldOperator));
+        }
+
+        /// <summary>
+        /// B': the record already looks applied, but the rest is not (no revoked mark on the
+        /// old operator, another admin).
+        /// </summary>
+        [Fact]
+        public void AttackB2_PartlyForgedRecord_IsCompleted()
+        {
+            var world = Setup(out var height, adminValidUntil: long.MaxValue);
+            var activation = height + 1;
+            using var rotation = Override(activation);
+            world = Forge(world, PatchOperatorModule.CurrentKey, ForgedRecord(OldOperator, _newOperator))
+                .SetLegacyState(AdminState.Address, new AdminState(_attacker, long.MaxValue).Serialize());
+
+            world = ExecuteRotate(world, activation, Validator);
+
+            Assert.True(world.IsRevokedPatchOperator(OldOperator));
+            AssertAdminState(world);
+        }
+
+        /// <summary>
+        /// C: a malformed record (an empty list, a wrong type) must not make every patch throw.
+        /// </summary>
+        [Fact]
+        public void AttackC_MalformedRecord_ReadsAsNone()
+        {
+            var world = Setup(out var height, adminValidUntil: long.MaxValue);
+            var activation = height + 1;
+            using var rotation = Override(activation);
+            foreach (var malformed in new IValue[] { List.Empty, (Text)"x", List.Empty.Add(1) })
+            {
+                var forged = Forge(world, PatchOperatorModule.CurrentKey, malformed);
+                Assert.Equal(OldOperator, forged.GetPatchOperator());
+                Assert.Equal("patched", Patch(forged, activation - 1, OldOperator).GetSheetCsv(Sheet));
+
+                var rotated = ExecuteRotate(forged, activation, Validator);
+                Assert.Equal(_newOperator, rotated.GetPatchOperator());
+            }
+        }
+
+        /// <summary>
+        /// E: the old operator removes the chain's validator delegatee before F; the chain is
+        /// told by the block's miner, so the rotation still happens.
+        /// </summary>
+        [Fact]
+        public void AttackE_RemovedValidatorDelegatee_DoesNotStopTheRotation()
+        {
+            var world = Setup(out var height, adminValidUntil: long.MaxValue);
+            var activation = height + 1;
+            using var rotation = Override(activation);
+            world = world.SetAccount(
+                Addresses.ValidatorDelegatee,
+                world.GetAccount(Addresses.ValidatorDelegatee).RemoveState(Validator));
+
+            world = ExecuteRotate(world, activation, Validator);
+
+            Assert.Equal(_newOperator, world.GetPatchOperator());
+        }
+
+        /// <summary>
+        /// D: the old operator removes the admin state before F (then anyone passes the admin
+        /// check); D2: it writes itself as the admin.  The rotation writes the entry's admin
+        /// state, and once rotated a missing admin state is denied.
+        /// </summary>
+        [Fact]
+        public void AttackD_AdminState_IsRewrittenAndRequired()
+        {
+            var world = Setup(out var height, adminValidUntil: long.MaxValue);
+            var activation = height + 1;
+            using var rotation = Override(activation);
+
+            // D: without an admin state anyone passes before the rotation (the old rule).
+            var removed = world.SetAccount(
+                ReservedAddresses.LegacyAccount,
+                world.GetAccount(ReservedAddresses.LegacyAccount).RemoveState(AdminState.Address));
+            Assert.Equal("patched", Patch(removed, activation - 1, _attacker).GetSheetCsv(Sheet));
+            var rotated = ExecuteRotate(removed, activation, Validator);
+            AssertAdminState(rotated);
+            Assert.Throws<PermissionDeniedException>(() => Patch(rotated, activation, _attacker));
+
+            // After the rotation a missing admin state is denied, not passed.
+            var missing = rotated.SetAccount(
+                ReservedAddresses.LegacyAccount,
+                rotated.GetAccount(ReservedAddresses.LegacyAccount).RemoveState(AdminState.Address));
+            Assert.Throws<PermissionDeniedException>(() => Patch(missing, activation + 1, _attacker));
+
+            // D2: the attacker as the admin.
+            var hijacked = world.SetLegacyState(
+                AdminState.Address, new AdminState(_attacker, long.MaxValue).Serialize());
+            Assert.Equal("patched", Patch(hijacked, activation - 1, _attacker).GetSheetCsv(Sheet));
+            rotated = ExecuteRotate(hijacked, activation, Validator);
+            AssertAdminState(rotated);
+            Assert.Throws<PermissionDeniedException>(() => Patch(rotated, activation, _attacker));
+            Assert.Equal("patched", Patch(rotated, activation, _admin).GetSheetCsv(Sheet));
+        }
+
+        [Fact]
+        public void OtherMiner_DoesNothing()
+        {
+            // A block of another chain (its miner is not this entry's validator) does nothing.
+            var world = Setup(out var height, adminValidUntil: long.MaxValue);
+            var activation = height + 1;
+            using var rotation = Override(activation);
+
+            Assert.Same(world, ExecuteRotate(world, activation, new PrivateKey().Address));
             Assert.Equal(OldOperator, world.GetPatchOperator());
         }
 
@@ -154,7 +343,8 @@ namespace Lib9c.Tests.Action
 
             Assert.Same(
                 world,
-                ExecuteRotate(world, activation + PatchOperatorRotation.ActivationWindow + 1));
+                ExecuteRotate(
+                    world, activation + PatchOperatorRotation.ActivationWindow + 1, Validator));
         }
 
         [Fact]
@@ -162,18 +352,28 @@ namespace Lib9c.Tests.Action
         {
             var world = Setup(out var height, adminValidUntil: long.MaxValue);
             var newer = new PrivateKey().Address;
+            var newerConsensus = new PrivateKey();
             var first = height + 1;
             var second = first + PatchOperatorRotation.ActivationWindow + 1;
+            using var consensus = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
+            {
+                new ConsensusKeyRotation.Entry(
+                    Validator, _validatorKey.PublicKey, _newConsensusKey.PublicKey, _recipient, first),
+                new ConsensusKeyRotation.Entry(
+                    Validator,
+                    _newConsensusKey.PublicKey,
+                    newerConsensus.PublicKey,
+                    _recipient,
+                    second),
+            });
             using var rotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
             {
-                new PatchOperatorRotation.Entry(
-                    _validatorKey.Address, OldOperator, _newOperator, first),
-                new PatchOperatorRotation.Entry(
-                    _validatorKey.Address, _newOperator, newer, second),
+                Entry(OldOperator, _newOperator, first),
+                Entry(_newOperator, newer, second),
             });
 
-            world = ExecuteRotate(world, first);
-            world = ExecuteRotate(world, second);
+            world = ExecuteRotate(world, first, Validator);
+            world = ExecuteRotate(world, second, _newConsensusKey.Address);
 
             Assert.Equal(newer, world.GetPatchOperator());
             Assert.True(world.IsRevokedPatchOperator(OldOperator));
@@ -185,62 +385,50 @@ namespace Lib9c.Tests.Action
         [Fact]
         public void Validate_RejectsInconsistentEntries()
         {
-            var chain = _validatorKey.Address;
             var other = new PrivateKey().Address;
+            var consensus = new[]
+            {
+                new ConsensusKeyRotation.Entry(
+                    Validator, _validatorKey.PublicKey, _newConsensusKey.PublicKey, _recipient, 100),
+            };
+            void Rejects(params PatchOperatorRotation.Entry[] entries)
+                => Assert.Throws<ArgumentException>(
+                    () => PatchOperatorRotation.Validate(entries, consensus));
+
+            // Consistent.
+            PatchOperatorRotation.Validate(new[] { Entry(OldOperator, _newOperator, 100) }, consensus);
 
             // The first rotation must replace PatchTableSheet.Operator (typo guard).
-            Assert.Throws<ArgumentException>(() => PatchOperatorRotation.Validate(new[]
-            {
-                new PatchOperatorRotation.Entry(chain, other, _newOperator, 1),
-            }));
-            Assert.Throws<ArgumentException>(() => PatchOperatorRotation.Validate(new[]
-            {
-                new PatchOperatorRotation.Entry(chain, OldOperator, OldOperator, 1),
-            }));
-            Assert.Throws<ArgumentException>(() => PatchOperatorRotation.Validate(new[]
-            {
-                new PatchOperatorRotation.Entry(chain, OldOperator, _newOperator, 0),
-            }));
+            Rejects(Entry(other, _newOperator, 100));
+            Rejects(Entry(OldOperator, OldOperator, 100));
 
-            // A later rotation: from the previous new operator, after the window, no return.
-            var later = 1 + PatchOperatorRotation.ActivationWindow + 1;
-            Assert.Throws<ArgumentException>(() => PatchOperatorRotation.Validate(new[]
-            {
-                new PatchOperatorRotation.Entry(chain, OldOperator, _newOperator, 1),
-                new PatchOperatorRotation.Entry(chain, other, new PrivateKey().Address, later),
-            }));
-            Assert.Throws<ArgumentException>(() => PatchOperatorRotation.Validate(new[]
-            {
-                new PatchOperatorRotation.Entry(chain, OldOperator, _newOperator, 1),
-                new PatchOperatorRotation.Entry(chain, _newOperator, other, later - 1),
-            }));
-            Assert.Throws<ArgumentException>(() => PatchOperatorRotation.Validate(new[]
-            {
-                new PatchOperatorRotation.Entry(chain, OldOperator, _newOperator, 1),
-                new PatchOperatorRotation.Entry(chain, _newOperator, OldOperator, later),
-            }));
+            // The chain validator must be a consensus key rotation operator at the same height.
+            Rejects(new PatchOperatorRotation.Entry(
+                other, OldOperator, _newOperator, _admin, AdminValidUntil, 100));
+            Rejects(Entry(OldOperator, _newOperator, 101));
 
-            // Two planets with their own heights.
-            PatchOperatorRotation.Validate(new[]
-            {
-                new PatchOperatorRotation.Entry(chain, OldOperator, _newOperator, 100),
-                new PatchOperatorRotation.Entry(other, OldOperator, _newOperator, 200),
-                new PatchOperatorRotation.Entry(chain, _newOperator, other, 100 + later),
-            });
-            Assert.NotNull(PatchOperatorRotation.Check(new[]
-            {
-                new PatchOperatorRotation.Entry(chain, other, _newOperator, 1),
-            }));
+            // The admin is not an operator, and does not expire before F.
+            Rejects(new PatchOperatorRotation.Entry(
+                Validator, OldOperator, _newOperator, _newOperator, AdminValidUntil, 100));
+            Rejects(new PatchOperatorRotation.Entry(
+                Validator, OldOperator, _newOperator, _admin, 100, 100));
+
+            Assert.NotNull(PatchOperatorRotation.Check(new[] { Entry(other, _newOperator, 100) }, consensus));
         }
 
         [Fact]
         public void Entry_FromHex()
         {
             var entry = PatchOperatorRotation.Entry.FromHex(
-                _validatorKey.Address.ToString(), OldOperator.ToHex(), _newOperator.ToHex(), 7L);
+                Validator.ToString(),
+                OldOperator.ToHex(),
+                _newOperator.ToHex(),
+                _admin.ToString(),
+                AdminValidUntil,
+                7L);
             Assert.Equal(
                 new PatchOperatorRotation.Entry(
-                    _validatorKey.Address, OldOperator, _newOperator, 7L),
+                    Validator, OldOperator, _newOperator, _admin, AdminValidUntil, 7L),
                 entry);
         }
 
@@ -252,11 +440,12 @@ namespace Lib9c.Tests.Action
             action.LoadPlainValue(action.PlainValue);
         }
 
-        private static IWorld ExecuteRotate(IWorld world, long blockIndex)
+        private static IWorld ExecuteRotate(IWorld world, long blockIndex, Address miner)
             => new RotatePatchOperator().Execute(new ActionContext
             {
                 PreviousState = world,
                 BlockIndex = blockIndex,
+                Miner = miner,
                 IsPolicyAction = true,
             });
 
@@ -275,12 +464,47 @@ namespace Lib9c.Tests.Action
                 Signer = signer,
             });
 
+        private static IWorld Forge(IWorld world, Address key, IValue value)
+            => world.SetAccount(
+                Addresses.PatchOperatorRotation,
+                world.GetAccount(Addresses.PatchOperatorRotation).SetState(key, value));
+
+        private static IValue ForgedRecord(Address oldOperator, Address newOperator)
+            => List.Empty
+                .Add("patch_operator_rotation")
+                .Add(1)
+                .Add(oldOperator.Bencoded)
+                .Add(newOperator.Bencoded)
+                .Add(1);
+
+        private void AssertAdminState(IWorld world)
+        {
+            var admin = new AdminState((Dictionary)world.GetLegacyState(AdminState.Address)!);
+            Assert.Equal(_admin, admin.AdminAddress);
+            Assert.Equal(AdminValidUntil, admin.ValidUntil);
+        }
+
+        private PatchOperatorRotation.Entry Entry(Address oldOperator, Address newOperator, long height)
+            => new PatchOperatorRotation.Entry(
+                Validator, oldOperator, newOperator, _admin, AdminValidUntil, height);
+
         private IDisposable Override(long activationHeight)
-            => PatchOperatorRotation.OverrideEntriesForTesting(new[]
+        {
+            var consensus = ConsensusKeyRotation.OverrideEntriesForTesting(new[]
             {
-                new PatchOperatorRotation.Entry(
-                    _validatorKey.Address, OldOperator, _newOperator, activationHeight),
+                new ConsensusKeyRotation.Entry(
+                    Validator,
+                    _validatorKey.PublicKey,
+                    _newConsensusKey.PublicKey,
+                    _recipient,
+                    activationHeight),
             });
+            var patch = PatchOperatorRotation.OverrideEntriesForTesting(new[]
+            {
+                Entry(OldOperator, _newOperator, activationHeight),
+            });
+            return new Both(patch, consensus);
+        }
 
         private IWorld Setup(out long height, long adminValidUntil)
         {
@@ -290,6 +514,24 @@ namespace Lib9c.Tests.Action
             return world
                 .SetLegacyState(AdminState.Address, new AdminState(_admin, adminValidUntil).Serialize())
                 .SetLegacyState(Sheet, "initial".Serialize());
+        }
+
+        private sealed class Both : IDisposable
+        {
+            private readonly IDisposable _first;
+            private readonly IDisposable _second;
+
+            public Both(IDisposable first, IDisposable second)
+            {
+                _first = first;
+                _second = second;
+            }
+
+            public void Dispose()
+            {
+                _first.Dispose();
+                _second.Dispose();
+            }
         }
     }
 }

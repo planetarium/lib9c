@@ -78,7 +78,9 @@ namespace Lib9c.Tests.ValidatorDelegation
         public void DefaultTable_IsConsistent()
         {
             ConsensusKeyRotation.Validate(ConsensusKeyRotation.DefaultTable.ToArray());
-            PatchOperatorRotation.Validate(PatchOperatorRotation.DefaultTable.ToArray());
+            PatchOperatorRotation.Validate(
+                PatchOperatorRotation.DefaultTable.ToArray(),
+                ConsensusKeyRotation.DefaultTable.ToArray());
             Assert.Null(PatchOperatorRotation.CheckDefaultTable());
         }
 
@@ -128,7 +130,8 @@ namespace Lib9c.Tests.ValidatorDelegation
             var fingerprint = RotationTableDump.Fingerprint(lines);
 
             Assert.Empty(RotationTableDump.Verify(lines, fingerprint, allowInternal: true));
-            Assert.Equal(2, RotationTableDump.Verify(lines, fingerprint, false).Count);
+            // Two internal values, and no patch-operator entry for the chain.
+            Assert.Equal(3, RotationTableDump.Verify(lines, fingerprint, false).Count);
             Assert.Single(RotationTableDump.Verify(lines, new string('0', 64), true));
             Assert.Empty(RotationTableDump.Verify(Array.Empty<string>(), null, false));
             Assert.Equal(
@@ -142,9 +145,30 @@ namespace Lib9c.Tests.ValidatorDelegation
                     new Libplanet.Crypto.PrivateKey().Address,
                     PatchTableSheet.Operator,
                     new Libplanet.Crypto.Address("0x39d493363CB6eD88f96235Feb699Edf76020F749"),
+                    new Libplanet.Crypto.PrivateKey().Address,
+                    20_000_000L,
                     1),
             });
-            Assert.Single(RotationTableDump.Verify(operatorLines, null, false));
+            // An internal value, and a chain without a consensus key rotation.
+            Assert.Equal(2, RotationTableDump.Verify(operatorLines, null, false).Count);
+
+            // Exactly one patch-operator entry per chain of the consensus key table.
+            var operatorAddress = "0x8E1b572db70aB80bb02783A0D2c594A0edE6db28";
+            var consensusLine =
+                $"operator={operatorAddress} old=03aa new=02bb recipient=0x1 activation=10";
+            var patchLine =
+                $"patch-operator chain={operatorAddress} old=0x2 new=0x3 admin=0x4 " +
+                "admin-valid-until=20000000 activation=10";
+            var otherPatchLine =
+                "patch-operator chain=0x5 old=0x2 new=0x3 admin=0x4 " +
+                "admin-valid-until=20000000 activation=10";
+            Assert.Empty(RotationTableDump.Verify(new[] { consensusLine, patchLine }, null, false));
+            Assert.Single(RotationTableDump.Verify(new[] { consensusLine }, null, false));
+            Assert.Single(RotationTableDump.Verify(
+                new[] { consensusLine, patchLine, patchLine }, null, false));
+            Assert.Single(RotationTableDump.Verify(
+                new[] { consensusLine, patchLine, otherPatchLine }, null, false));
+            Assert.Empty(RotationTableDump.Verify(new[] { consensusLine }, null, true));
 
             // An older artifact without the operator table fails unless allowed.
             Assert.Single(RotationTableDump.Verify(Array.Empty<string>(), null, false, false));

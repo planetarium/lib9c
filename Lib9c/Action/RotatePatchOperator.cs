@@ -10,16 +10,24 @@ namespace Nekoyume.Action
     /// A begin-block policy action that executes the patch operator rotations of
     /// <see cref="PatchOperatorRotation.Entries"/>.
     /// <para>
-    /// An entry is applied when the block index is within its activation window, the chain is
-    /// the entry's chain (<see cref="PatchOperatorRotation.IsEntryOfThisChain"/>), and the
-    /// current patch operator is the entry's old operator.  After that the current operator is
-    /// the new one, so the entry is never applied again.  It is a separate action from
+    /// An entry is applied in a block within its activation window whose miner belongs to the
+    /// entry's chain (<see cref="PatchOperatorRotation.IsMinerOfChain"/>), unless the state is
+    /// already exactly what the entry writes.  It then writes the record, the revoked mark and
+    /// the admin state over whatever is there.  The old operator key may be leaked and could
+    /// write any state before the rotation, so the rotation depends on nothing it could write:
+    /// not on the current operator, not on a validator delegatee, not on a revoked mark.  After
+    /// the rotation the state patch actions cannot write the rotation account or the admin
+    /// state (<see cref="PatchOperatorModule.ThrowIfProtectedStateTarget"/>), so the record
+    /// stays and the entry is not applied again.
+    /// </para>
+    /// <para>
+    /// It is a separate action from
     /// <see cref="ValidatorDelegation.RotateValidatorConsensusKey"/> so that a failure of one
     /// rotation (a policy action that throws is reverted alone) does not undo the other.
     /// </para>
     /// <para>
-    /// The old operator's balances are not moved: it is an ordinary account (see the report);
-    /// its transactions are rejected by the block policy from the next block.
+    /// The old operator's balances are not moved: it is an ordinary account; its transactions
+    /// are rejected by the block policy from the block after the rotation.
     /// </para>
     /// </summary>
     public sealed class RotatePatchOperator : ActionBase
@@ -46,13 +54,13 @@ namespace Nekoyume.Action
             foreach (var entry in entries)
             {
                 if (!PatchOperatorRotation.IsInActivationWindow(entry, context.BlockIndex)
-                    || !PatchOperatorRotation.IsEntryOfThisChain(world, entry)
-                    || !world.GetPatchOperator().Equals(entry.OldOperator))
+                    || !PatchOperatorRotation.IsMinerOfChain(entry, context.Miner)
+                    || world.IsPatchOperatorRotationApplied(entry))
                 {
                     continue;
                 }
 
-                world = world.SetPatchOperatorRotation(entry, context.BlockIndex);
+                world = world.ApplyPatchOperatorRotation(entry, context.BlockIndex);
             }
 
             return world;

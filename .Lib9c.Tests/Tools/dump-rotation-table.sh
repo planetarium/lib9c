@@ -19,14 +19,16 @@
 #   without --expect   dump only: prints the report and exits 0 (also for internal values).
 #   --expect <fp>      judge: exits non-zero if the table fingerprint is not <fp>, if a
 #                      value of the internal network (its new public keys or reward
-#                      recipients) is in the tables, or if the artifact has no patch operator
-#                      rotation table (built before it).  Use it for every mainnet artifact,
+#                      recipients) is in the tables, if the artifact has no patch operator
+#                      rotation table (built before it), or if a chain of the consensus key
+#                      table does not have exactly one patch-operator entry.  Use it for every mainnet artifact,
 #                      the zip and the image's Lib9c.dll alike.
 #   --allow-internal   with --expect, for an internal (or older) artifact: only the
 #                      fingerprint is judged.
 #
 # Two tables are dumped: the validator consensus key rotation entries ("operator=...") and
-# the patch operator rotation entries ("patch-operator chain=... old=... new=...").  The
+# the patch operator rotation entries ("patch-operator chain=... old=... new=... admin=...
+# admin-valid-until=... activation=...").  The
 # fingerprint covers both.
 #
 # The report has the artifact's sha256, the number of entries, the table fingerprint (the

@@ -73,6 +73,15 @@ namespace Nekoyume.Action
                     throw new PermissionDeniedException(policy, ctx.Signer);
                 }
             }
+            else if (ctx.PreviousState.HasPatchOperatorRotation())
+            {
+                // Without an admin state the check used to pass.  The patch operator key that
+                // could remove the admin state has leaked, so once the operator has been rotated
+                // (the rotation also writes the admin state) a missing admin state is denied.
+                // Before the rotation the behavior is unchanged.
+                throw new PermissionDeniedException(
+                    $"The admin state is missing; {ctx.Signer} is not permitted.");
+            }
         }
 
         protected void CheckObsolete(long obsoleteIndex, IActionContext ctx)

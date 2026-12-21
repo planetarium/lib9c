@@ -483,16 +483,25 @@ namespace Lib9c.Tests.Policy
         }
 
         [Fact]
-        public void PatchOperatorRotation_OnChainAndPlugin()
+        public void BothRotations_AtTheSameHeight_OnChainAndPlugin()
         {
-            // The patch operator changes at F on a real chain: the old operator is rejected
-            // from F + 1 (state record), not staged from F (table), and the new operator's
-            // table patch skips the admin check.  The plugin evaluator gives the same states.
+            // The consensus key and the patch operator rotate in the same block F on a real
+            // chain with an admin policy: the new key signs from F + 1, the admin state is the
+            // table's, the old operator is rejected from F + 1 (state record) and not staged from
+            // F (table), the new operator's patch skips the admin check and an outsider's does
+            // not.  The plugin evaluator gives the same states for F - 1 .. F + 1.
             var newOperatorKey = new PrivateKey();
-            using var rotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
+            var admin = new PrivateKey().Address;
+            using var rotation = OverrideRotation();
+            using var operatorRotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
             {
                 new PatchOperatorRotation.Entry(
-                    _oldKey.Address, PatchTableSheet.Operator, newOperatorKey.Address, Activation),
+                    _oldKey.Address,
+                    PatchTableSheet.Operator,
+                    newOperatorKey.Address,
+                    admin,
+                    20_000_000L,
+                    Activation),
             });
             var oldOperator = PatchTableSheet.Operator;
             var genesis = MakeGenesisBlock(
@@ -509,22 +518,25 @@ namespace Lib9c.Tests.Policy
             }
 
             Assert.False(ConsensusKeyRotationPolicy.ShouldNotStage(chain, oldOperator));
-            lastCommit = AppendBlock(chain, lastCommit, _oldKey);
-
-            // Next block F: still valid, but this node does not stage it.
-            Assert.False(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, oldOperator));
-            Assert.True(ConsensusKeyRotationPolicy.ShouldNotStage(chain, oldOperator));
 
             var outsider = new PrivateKey();
-            for (var i = Activation; i <= Activation + 1; i++)
+            for (var i = Activation - 1; i <= Activation + 1; i++)
             {
+                if (i == Activation)
+                {
+                    // Next block F: still valid, but this node does not stage it.
+                    Assert.False(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, oldOperator));
+                    Assert.True(ConsensusKeyRotationPolicy.ShouldNotStage(chain, oldOperator));
+                }
+
                 if (i == Activation + 1)
                 {
                     StagePatch(chain, genesis, newOperatorKey, "ByNewOperator", "ok");
                     StagePatch(chain, genesis, outsider, "ByOutsider", "no");
                 }
 
-                var block = chain.ProposeBlock(_oldKey, lastCommit);
+                var proposer = i <= Activation ? _oldKey : _newKey;
+                var block = chain.ProposeBlock(proposer, lastCommit);
                 var baseState = chain.GetNextWorldState()!.Trie.Hash;
                 var evaluations = plugin.Evaluate(
                     Lib9c.ActionEvaluatorCommonComponents.PreEvaluationBlockMarshaller
@@ -532,18 +544,72 @@ namespace Lib9c.Tests.Policy
                     baseState.ToByteArray());
                 var pluginOutput = Lib9c.ActionEvaluatorCommonComponents.ActionEvaluationMarshaller
                     .Deserialize(evaluations.Last()).OutputState;
-                lastCommit = Commit(chain, block, _oldKey);
+                lastCommit = Commit(chain, block, proposer);
                 Assert.Equal(chain.GetNextWorldState()!.Trie.Hash, pluginOutput);
             }
 
             var state = chain.GetNextWorldState()!;
+            Assert.Equal(_newKey.PublicKey, Assert.Single(state.GetValidatorSet().Validators).PublicKey);
             Assert.Equal(newOperatorKey.Address, state.GetPatchOperator());
+            var adminState = new AdminState((Dictionary)new World(state).GetLegacyState(AdminState.Address)!);
+            Assert.Equal(admin, adminState.AdminAddress);
+            Assert.Equal(20_000_000L, adminState.ValidUntil);
             Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, oldOperator));
+            Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
             Assert.False(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, newOperatorKey.Address));
             Assert.Equal(
                 "ok",
                 new World(state).GetSheetCsv(Addresses.TableSheet.Derive("ByNewOperator")));
             Assert.Null(new World(state).GetLegacyState(Addresses.TableSheet.Derive("ByOutsider")));
+        }
+
+        [Fact]
+        public void Rotation_AppliesInALaterBlockOfTheWindow()
+        {
+            // The block F is proposed by another validator, so neither rotation is applied
+            // there (the chain is told by the miner); the next block proposed by the old key
+            // applies both, and the new key signs after that.
+            var other = new PrivateKey();
+            var newOperator = new PrivateKey().Address;
+            using var rotation = OverrideRotation();
+            using var operatorRotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
+            {
+                new PatchOperatorRotation.Entry(
+                    _oldKey.Address,
+                    PatchTableSheet.Operator,
+                    newOperator,
+                    new PrivateKey().Address,
+                    20_000_000L,
+                    Activation),
+            });
+            var genesis = MakeGenesisBlock(_oldKey, other);
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
+
+            BlockCommit? lastCommit = null;
+            for (var i = 1L; i < Activation; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey, other);
+            }
+
+            lastCommit = AppendBlock(chain, lastCommit, other, _oldKey);
+            var afterF = chain.GetNextWorldState()!;
+            Assert.False(afterF.HasAnyValidatorKeyRotation());
+            Assert.Equal(PatchTableSheet.Operator, afterF.GetPatchOperator());
+
+            lastCommit = AppendBlock(chain, lastCommit, _oldKey, other);
+            var afterF1 = chain.GetNextWorldState()!;
+            Assert.True(afterF1.HasAnyValidatorKeyRotation());
+            Assert.Equal(newOperator, afterF1.GetPatchOperator());
+            Assert.Contains(
+                afterF1.GetValidatorSet().Validators,
+                v => v.PublicKey.Equals(_newKey.PublicKey));
+            Assert.DoesNotContain(
+                afterF1.GetValidatorSet().Validators,
+                v => v.PublicKey.Equals(_oldKey.PublicKey));
+
+            AppendBlock(chain, lastCommit, _newKey, other);
+            Assert.Equal(Activation + 2, chain.Tip.Index);
         }
 
         private static void StagePatch(

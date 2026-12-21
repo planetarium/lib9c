@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
-using Libplanet.Action.State;
 using Libplanet.Crypto;
 
 namespace Nekoyume.Action
@@ -23,10 +22,14 @@ namespace Nekoyume.Action
     /// An entry does not take effect by its height alone: the operator address is the same on
     /// every planet while the planets' heights differ, so a height would make the past blocks of
     /// another planet invalid.  The <see cref="RotatePatchOperator"/> policy action applies an
-    /// entry within its activation window only on the chain that has
-    /// <see cref="Entry.ChainValidator"/> as a validator, and records the rotation in the
-    /// state.  The actions and the block policy read the record, so a rotation applies from the
-    /// block that executes it (<c>F</c>), never retroactively, and the result is deterministic.
+    /// entry within its activation window only in a block whose miner is a consensus address of
+    /// <see cref="Entry.ChainValidator"/> (<see cref="IsMinerOfChain"/>).  The miner comes from
+    /// the block header, so the old operator cannot forge it, unlike any state it could write
+    /// before the rotation with <see cref="SetAddressState"/> or
+    /// <see cref="RemoveAddressState"/>.  The action then writes the rotation record and the
+    /// admin state over whatever is there, and the actions and the block policy read the
+    /// record, so a rotation applies from the block that executes it (<c>F</c>), never
+    /// retroactively.
     /// </para>
     /// <para>
     /// When the table is empty, every code path behaves exactly as before.
@@ -44,10 +47,15 @@ namespace Nekoyume.Action
 
         // NOTE: Put the actual rotation entries here.
         // e.g. Entry.FromHex(
-        //          "0x...validator operator of the planet", "0x...old", "0x...new", 12345678L),
+        //          "0x...validator operator of the planet (an operator of the consensus key table)",
+        //          "0x...old operator", "0x...new operator",
+        //          "0x...admin address", 20000000L /* admin valid until */,
+        //          12345678L /* the planet's consensus key rotation height */),
         //
-        // Use the same activation height as the planet's consensus key rotation entry: both are
-        // applied by the begin-block actions of the same block.
+        // The activation height must be the planet's consensus key rotation height (Validate
+        // checks it): both are applied by the begin-block actions of the same block.  The admin
+        // address and its expiry are written to the AdminState at F (by default the current
+        // ones, read from the mainnet state).
         //
         // When this table changes, update the pinned copy in
         // .Lib9c.Tests/ValidatorDelegation/ConsensusKeyRotationTableTest.cs in the same commit,
@@ -81,7 +89,7 @@ namespace Nekoyume.Action
         internal static IDisposable OverrideEntriesForTesting(IEnumerable<Entry> entries)
         {
             var array = entries.ToImmutableArray();
-            Validate(array);
+            Validate(array, Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entries);
             var previous = OverriddenEntries.Value;
             OverriddenEntries.Value = array;
             return new Restorer(previous);
@@ -100,43 +108,27 @@ namespace Nekoyume.Action
                 && blockIndex - entry.ActivationHeight <= ActivationWindow;
 
         /// <summary>
-        /// Returns <see langword="true"/> if the chain of <paramref name="state"/> is the chain
-        /// of <paramref name="entry"/>, i.e. <see cref="Entry.ChainValidator"/> is a validator
-        /// delegatee there.
+        /// Returns <see langword="true"/> if a block mined by <paramref name="miner"/> belongs
+        /// to the chain of <paramref name="entry"/>: the miner is
+        /// <see cref="Entry.ChainValidator"/>, or the old or the new consensus address of a
+        /// consensus key rotation entry of that operator.  It reads the static tables and the
+        /// block header only, nothing that can be written to the state.
         /// </summary>
-        /// <param name="state">A state of the chain.</param>
         /// <param name="entry">The rotation entry.</param>
-        /// <returns><see langword="true"/> if the entry belongs to the chain.</returns>
-        public static bool IsEntryOfThisChain(IWorldState state, Entry entry)
-            => state.GetAccountState(Addresses.ValidatorDelegatee)
-                .GetState(entry.ChainValidator) is not null;
-
-        /// <summary>
-        /// Returns <see langword="true"/> if <paramref name="signer"/> is the old operator of an
-        /// entry of this chain whose activation height is <paramref name="blockIndex"/> or lower.
-        /// <b>Not a block validity rule</b>: only for staging and proposing, like
-        /// <see cref="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsScheduledRevokedSigner"/>.
-        /// </summary>
-        /// <param name="signer">The signer of the transaction.</param>
-        /// <param name="blockIndex">The index of the block that would include the
-        /// transaction.</param>
-        /// <param name="state">A recent state of the chain, read only when the signer and the
-        /// height match an entry.</param>
-        /// <returns><see langword="true"/> if the node should not stage or propose a transaction
-        /// of the signer.</returns>
-        public static bool IsScheduledRevokedSigner(
-            Address signer, long blockIndex, Func<IWorldState> state)
+        /// <param name="miner">The miner of the block (or of the tip, for staging).</param>
+        /// <returns><see langword="true"/> if the block belongs to the entry's chain.</returns>
+        public static bool IsMinerOfChain(Entry entry, Address miner)
         {
-            IWorldState? worldState = null;
-            foreach (var entry in Entries)
+            if (miner.Equals(entry.ChainValidator))
             {
-                if (blockIndex < entry.ActivationHeight || !entry.OldOperator.Equals(signer))
-                {
-                    continue;
-                }
+                return true;
+            }
 
-                worldState ??= state();
-                if (IsEntryOfThisChain(worldState, entry))
+            foreach (var consensus in Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entries)
+            {
+                if (consensus.Operator.Equals(entry.ChainValidator)
+                    && (consensus.OldPublicKey.Address.Equals(miner)
+                        || consensus.NewConsensusAddress.Equals(miner)))
                 {
                     return true;
                 }
@@ -144,6 +136,25 @@ namespace Nekoyume.Action
 
             return false;
         }
+
+        /// <summary>
+        /// Returns <see langword="true"/> if <paramref name="signer"/> is the old operator of an
+        /// entry of this chain (by <paramref name="tipMiner"/>) whose activation height is
+        /// <paramref name="blockIndex"/> or lower.  <b>Not a block validity rule</b>: only for
+        /// staging and proposing.
+        /// </summary>
+        /// <param name="signer">The signer of the transaction.</param>
+        /// <param name="blockIndex">The index of the block that would include the
+        /// transaction.</param>
+        /// <param name="tipMiner">The miner of the chain's tip.</param>
+        /// <returns><see langword="true"/> if the node should not stage or propose a transaction
+        /// of the signer.</returns>
+        public static bool IsScheduledRevokedSigner(
+            Address signer, long blockIndex, Address tipMiner)
+            => Entries.Any(entry =>
+                blockIndex >= entry.ActivationHeight
+                && entry.OldOperator.Equals(signer)
+                && IsMinerOfChain(entry, tipMiner));
 
         /// <summary>
         /// The table-only fallback of <see cref="IsScheduledRevokedSigner"/> when the state
@@ -162,19 +173,25 @@ namespace Nekoyume.Action
         /// Checks the built-in table without throwing.
         /// </summary>
         /// <returns>The problem, or <see langword="null"/> if it is consistent.</returns>
-        public static string? CheckDefaultTable() => Check(DefaultEntries);
+        public static string? CheckDefaultTable()
+            => Check(DefaultEntries, Nekoyume.ValidatorDelegation.ConsensusKeyRotation.DefaultTable);
 
         /// <summary>
         /// Checks the given entries without throwing.
         /// </summary>
         /// <param name="entries">The entries to check.</param>
+        /// <param name="consensusEntries">The consensus key rotation entries to check the
+        /// entries against.</param>
         /// <returns>The problem, or <see langword="null"/> if the entries are consistent.
         /// </returns>
-        public static string? Check(IReadOnlyCollection<Entry> entries)
+        public static string? Check(
+            IReadOnlyCollection<Entry> entries,
+            IReadOnlyCollection<Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry>
+                consensusEntries)
         {
             try
             {
-                Validate(entries);
+                Validate(entries, consensusEntries);
                 return null;
             }
             catch (ArgumentException e)
@@ -184,16 +201,28 @@ namespace Nekoyume.Action
         }
 
         /// <summary>
-        /// Checks the consistency of the given entries.  The entries of one chain (the same
-        /// <see cref="Entry.ChainValidator"/>) form a chain ordered by the activation height:
-        /// the first one replaces <see cref="PatchTableSheet.Operator"/>, each later one starts
-        /// from the previous new operator, the activation windows do not overlap, and no
-        /// operator comes back.
+        /// Checks the consistency of the given entries.
+        /// <list type="bullet">
+        /// <item><description>Every entry's <see cref="Entry.ChainValidator"/> is the operator
+        /// of a consensus key rotation entry with the same activation height, so a typo in it
+        /// is caught and the chain is recognized by the miner of the block <c>F</c>.
+        /// </description></item>
+        /// <item><description>The entries of one chain form a chain ordered by the activation
+        /// height: the first one replaces <see cref="PatchTableSheet.Operator"/>, each later one
+        /// starts from the previous new operator, the activation windows do not overlap, and no
+        /// operator comes back.</description></item>
+        /// <item><description>The admin address is neither operator, and the admin expiry is
+        /// after the activation height.</description></item>
+        /// </list>
         /// </summary>
         /// <param name="entries">The entries to check.</param>
+        /// <param name="consensusEntries">The consensus key rotation entries.</param>
         /// <exception cref="ArgumentException">Thrown when the entries are not consistent.
         /// </exception>
-        public static void Validate(IReadOnlyCollection<Entry> entries)
+        public static void Validate(
+            IReadOnlyCollection<Entry> entries,
+            IReadOnlyCollection<Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry>
+                consensusEntries)
         {
             foreach (var entry in entries)
             {
@@ -207,6 +236,29 @@ namespace Nekoyume.Action
                 {
                     throw new ArgumentException(
                         $"The activation height must be positive: {entry.ActivationHeight}.");
+                }
+
+                if (!consensusEntries.Any(c =>
+                        c.Operator.Equals(entry.ChainValidator)
+                        && c.ActivationHeight == entry.ActivationHeight))
+                {
+                    throw new ArgumentException(
+                        $"The chain validator {entry.ChainValidator} is not the operator of a " +
+                        $"consensus key rotation at the height {entry.ActivationHeight}.");
+                }
+
+                if (entry.AdminAddress.Equals(entry.OldOperator)
+                    || entry.AdminAddress.Equals(entry.NewOperator))
+                {
+                    throw new ArgumentException(
+                        $"The admin address must not be an operator: {entry.AdminAddress}.");
+                }
+
+                if (entry.AdminValidUntil <= entry.ActivationHeight)
+                {
+                    throw new ArgumentException(
+                        $"The admin expiry {entry.AdminValidUntil} must be after the " +
+                        $"activation height {entry.ActivationHeight}.");
                 }
             }
 
@@ -256,16 +308,22 @@ namespace Nekoyume.Action
         /// <summary>
         /// An entry of the patch operator rotation table.
         /// </summary>
-        /// <param name="ChainValidator">The operator address of a validator of the chain the
-        /// entry belongs to (the planet's validator), which tells the planets apart.</param>
+        /// <param name="ChainValidator">The operator address of the planet's validator (an
+        /// operator of the consensus key rotation table), which tells the planets apart.</param>
         /// <param name="OldOperator">The patch operator to replace.</param>
         /// <param name="NewOperator">The new patch operator.</param>
-        /// <param name="ActivationHeight">The height of the block that executes the rotation.
-        /// </param>
+        /// <param name="AdminAddress">The admin address written to the
+        /// <see cref="Model.State.AdminState"/> at the rotation.</param>
+        /// <param name="AdminValidUntil">The admin expiry written to the
+        /// <see cref="Model.State.AdminState"/> at the rotation.</param>
+        /// <param name="ActivationHeight">The height of the block that executes the rotation:
+        /// the planet's consensus key rotation height.</param>
         public sealed record Entry(
             Address ChainValidator,
             Address OldOperator,
             Address NewOperator,
+            Address AdminAddress,
+            long AdminValidUntil,
             long ActivationHeight)
         {
             /// <summary>
@@ -274,17 +332,23 @@ namespace Nekoyume.Action
             /// <param name="chainValidatorHex">The chain's validator operator address.</param>
             /// <param name="oldOperatorHex">The old operator address.</param>
             /// <param name="newOperatorHex">The new operator address.</param>
+            /// <param name="adminAddressHex">The admin address.</param>
+            /// <param name="adminValidUntil">The admin expiry.</param>
             /// <param name="activationHeight">The activation height.</param>
             /// <returns>The created entry.</returns>
             public static Entry FromHex(
                 string chainValidatorHex,
                 string oldOperatorHex,
                 string newOperatorHex,
+                string adminAddressHex,
+                long adminValidUntil,
                 long activationHeight)
                 => new Entry(
                     new Address(chainValidatorHex),
                     new Address(oldOperatorHex),
                     new Address(newOperatorHex),
+                    new Address(adminAddressHex),
+                    adminValidUntil,
                     activationHeight);
         }
 
