@@ -673,6 +673,54 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     }
 
     [Fact]
+    public void NonOperatorActions_SignedByOperator_AfterRotation()
+    {
+        // The action layer does not block the operator's non-operator actions; the block
+        // policy does (ConsensusKeyRotationPolicy, from the block after the rotation).  This
+        // pins what they do if one is executed anyway, e.g. in the activation block itself.
+        var world = EnsureValidator(World, out var height);
+        var guildRepository = new GuildRepository(world, new ActionContext());
+        var share = guildRepository.GetBond(guildRepository.GetDelegatee(Operator), Operator)
+            .Share / 10;
+        world = EnsureUnbondingValidator(world, Operator, share, height++);
+        var activation = height;
+        using var rotation = Override(activation);
+        world = ExecuteRotate(world, activation);
+        var recipientBefore = Balances(world, _recipient);
+
+        // A transfer of what was moved fails: nothing is left at the operator address.
+        var transfer = new TransferAsset(Operator, new PrivateKey().Address, NCG * 1);
+        Assert.Throws<InsufficientBalanceException>(() => transfer.Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = activation,
+            Signer = Operator,
+        }));
+
+        // Claiming the unbonding made before the rotation, after its unbonding period.
+        var unbondingPeriod = new ValidatorRepository(world, new ActionContext())
+            .GetDelegatee(Operator).UnbondingPeriod;
+        var claimed = new Nekoyume.Action.Guild.ClaimUnbonded().Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = activation + unbondingPeriod + 1,
+            Signer = Operator,
+        });
+        var pool = new GuildRepository(world, new ActionContext())
+            .GetDelegator(Operator).Metadata.DelegationPoolAddress;
+        Assert.Equal(Nekoyume.Model.Stake.StakeState.DeriveAddress(Operator), pool);
+
+        // The released guild gold goes back to the operator's own delegation pool (its stake),
+        // not to the reward recipient: it stays frozen there, since the operator cannot sign
+        // after the rotation.  Nothing reaches the operator's balance or the recipient.
+        Assert.Equal(
+            GuildGold * 10,
+            claimed.GetBalance(pool, GuildGold) - world.GetBalance(pool, GuildGold));
+        Assert.Equal(Balances(world, Operator), Balances(claimed, Operator));
+        Assert.Equal(recipientBefore, Balances(claimed, _recipient));
+    }
+
+    [Fact]
     public void OperatorActions_BeforeRotation_StillWork()
     {
         var world = EnsureValidator(World, out var height);

@@ -51,6 +51,11 @@
     <ProjectReference Include="..\Lib9c\Lib9c.csproj" />
     <ProjectReference Include="..\Lib9c.Utils\Lib9c.Utils.csproj" />
     <ProjectReference Include="..\Lib9c.MessagePack\Lib9c.MessagePack.csproj" />
+    <!-- The plugin evaluator (what the nodes run through PAEV), for the rotation tests.
+         PrivateAssets keeps its dependencies (e.g. Serilog 4) from flowing to the projects
+         that reference the tests (Lib9c.Benchmarks). -->
+    <ProjectReference Include="..\.Lib9c.Plugin\Lib9c.Plugin.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\.Lib9c.Plugin.Shared\Lib9c.Plugin.Shared.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup Condition="!'$(UseLocalLibplanet)'">

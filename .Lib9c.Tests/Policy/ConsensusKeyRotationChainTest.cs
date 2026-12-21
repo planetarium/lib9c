@@ -107,6 +107,25 @@ namespace Lib9c.Tests.Policy
             Assert.IsType<TxPolicyViolationException>(
                 BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
             Assert.False(ncStagePolicy.Stage(chain, operatorTx));
+
+            // Whatever the action is (not only the validator operator actions).
+            var actions = new IValue[]
+            {
+                new Nekoyume.Action.Guild.ClaimUnbonded().PlainValue,
+                new TransferAsset(
+                    operatorAddress, new PrivateKey().Address, Currencies.Mead * 1).PlainValue,
+            };
+            foreach (var action in actions)
+            {
+                var tx = Transaction.Create(
+                    chain.GetNextTxNonce(operatorAddress),
+                    _oldKey,
+                    genesis.Hash,
+                    new[] { action });
+                Assert.IsType<TxPolicyViolationException>(
+                    BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, tx));
+            }
+
             var validator = Assert.Single(afterActivation.GetValidatorSet().Validators);
             Assert.Equal(new Validator(_newKey.PublicKey, power), validator);
             var rotatedDelegatee = new ValidatorRepository(
@@ -372,6 +391,48 @@ namespace Lib9c.Tests.Policy
             Assert.False(chain.GetNextWorldState()!.HasAnyValidatorKeyRotation());
         }
 
+        [Fact]
+        public void PluginEvaluator_MatchesChainAcrossActivation()
+        {
+            // The nodes evaluate blocks with the plugin (PluginActionEvaluator through PAEV),
+            // not with the in-process evaluator of BlockPolicySource.  Both must give the same
+            // state for the blocks F - 1, F (the rotation) and F + 1 (the new key's first).
+            using var rotation = OverrideRotation();
+            var genesis = MakeGenesisBlock(_oldKey);
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
+            var plugin = new Lib9c.Plugin.PluginActionEvaluator(
+                new PluginKeyValueStore(testChain.KeyValueStore));
+
+            BlockCommit? lastCommit = null;
+            for (var i = 1L; i < Activation - 1; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
+            }
+
+            for (var i = Activation - 1; i <= Activation + 1; i++)
+            {
+                var proposer = i <= Activation ? _oldKey : _newKey;
+                var block = chain.ProposeBlock(proposer, lastCommit);
+                var baseState = chain.GetNextWorldState()!.Trie.Hash;
+                var evaluations = plugin.Evaluate(
+                    Lib9c.ActionEvaluatorCommonComponents.PreEvaluationBlockMarshaller
+                        .Serialize(block),
+                    baseState.ToByteArray());
+                var pluginOutput = Lib9c.ActionEvaluatorCommonComponents.ActionEvaluationMarshaller
+                    .Deserialize(evaluations.Last()).OutputState;
+
+                lastCommit = Commit(chain, block, proposer);
+                var chainOutput = chain.GetNextWorldState()!;
+                Assert.Equal(chainOutput.Trie.Hash, pluginOutput);
+                Assert.Equal(i >= Activation, chainOutput.HasAnyValidatorKeyRotation());
+            }
+
+            Assert.Equal(
+                _newKey.PublicKey,
+                Assert.Single(chain.GetNextWorldState()!.GetValidatorSet().Validators).PublicKey);
+        }
+
         private static BlockCommit AppendBlock(
             BlockChain chain, BlockCommit? lastCommit, params PrivateKey[] signers)
         {
@@ -459,6 +520,39 @@ namespace Lib9c.Tests.Policy
                 genesis.Hash,
                 Array.Empty<IValue>());
 
+        private sealed class PluginKeyValueStore : Lib9c.Plugin.Shared.IPluginKeyValueStore
+        {
+            private readonly IKeyValueStore _store;
+
+            public PluginKeyValueStore(IKeyValueStore store)
+            {
+                _store = store;
+            }
+
+            public byte[] Get(in ImmutableArray<byte> key) => _store.Get(new KeyBytes(key));
+
+            public void Set(in ImmutableArray<byte> key, byte[] value)
+                => _store.Set(new KeyBytes(key), value);
+
+            public void Set(IDictionary<ImmutableArray<byte>, byte[]> values)
+                => _store.Set(values.ToDictionary(p => new KeyBytes(p.Key), p => p.Value));
+
+            public void Delete(in ImmutableArray<byte> key) => _store.Delete(new KeyBytes(key));
+
+            public void Delete(IEnumerable<ImmutableArray<byte>> keys)
+                => _store.Delete(keys.Select(k => new KeyBytes(k)));
+
+            public bool Exists(in ImmutableArray<byte> key) => _store.Exists(new KeyBytes(key));
+
+            public IEnumerable<ImmutableArray<byte>> ListKeys()
+                => _store.ListKeys().Select(k => k.ByteArray);
+
+            public void Dispose()
+            {
+                // The test chain owns the store.
+            }
+        }
+
         private sealed class TestChain : IDisposable
         {
             private readonly MemoryStore _store = new MemoryStore();
@@ -480,6 +574,8 @@ namespace Lib9c.Tests.Policy
             }
 
             public BlockChain Chain { get; }
+
+            public IKeyValueStore KeyValueStore => _keyValueStore;
 
             public void Dispose()
             {
