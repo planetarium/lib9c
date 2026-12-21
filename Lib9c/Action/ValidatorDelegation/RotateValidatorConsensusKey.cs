@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using Bencodex.Types;
 using Lib9c;
 using Libplanet.Action;
@@ -237,15 +236,12 @@ namespace Nekoyume.Action.ValidatorDelegation
         }
 
         /// <summary>
-        /// Exceptions of the process, not of the state: they are never swallowed (the node must
-        /// not go on as if the side job had merely been skipped).
+        /// The exception that is rethrown instead of skipping a side job.  Libplanet's
+        /// ActionEvaluator rethrows only <see cref="OutOfMemoryException"/> as it is and treats
+        /// every other exception as a failure of the action, so this does the same: an
+        /// out-of-memory error stops the evaluation, and any other exception only skips the
+        /// side job (the rotation itself has been written before).
         /// </summary>
-        private static bool IsFatal(Exception e)
-            => e is OutOfMemoryException
-                or StackOverflowException
-                or InsufficientExecutionStackException
-                or ThreadAbortException
-                or AccessViolationException
-                or OperationCanceledException;
+        private static bool IsFatal(Exception e) => e is OutOfMemoryException;
     }
 }
