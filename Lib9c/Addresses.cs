@@ -282,6 +282,15 @@ namespace Nekoyume
         public static readonly Address ValidatorConsensusKeyRotation
             = new Address("0000000000000000000000000000000000000315");
 
+        /// <summary>
+        /// An account address that records the rotation of the patch operator (the address
+        /// that bypasses the admin permission check of the table / state patch actions,
+        /// originally <see cref="Action.PatchTableSheet.Operator"/>).
+        /// See <see cref="Action.PatchOperatorRotation"/>.
+        /// </summary>
+        public static readonly Address PatchOperatorRotation
+            = new Address("0000000000000000000000000000000000000316");
+
         #endregion
 
         #region Migration

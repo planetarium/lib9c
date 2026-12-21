@@ -25,6 +25,10 @@ namespace Nekoyume.Action
                     // activation block already go to the reward recipient.
                     new RotateValidatorConsensusKey(),
 
+                    // The patch operator rotation of the same hard fork (table / state patch
+                    // actions read the operator from the state it writes).
+                    new RotatePatchOperator(),
+
                     // SlashValidator is disabled: punishment brings no benefit to
                     // single-validator planets and only leaves a path to halt the chain with an
                     // evidence forged by a compromised consensus key.

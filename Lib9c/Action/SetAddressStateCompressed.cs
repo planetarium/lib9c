@@ -11,6 +11,7 @@ using Libplanet.Action;
 using Libplanet.Action.State;
 using Libplanet.Crypto;
 using Nekoyume.Model.State;
+using Nekoyume.Module;
 using Serilog;
 
 namespace Nekoyume.Action
@@ -44,7 +45,6 @@ namespace Nekoyume.Action
         /// The operator address that has special permission to execute this action.
         /// When the action is signed by this operator, permission check is skipped.
         /// </summary>
-        private static readonly Address Operator = PatchTableSheet.Operator;
 
         /// <summary>
         /// List of tuples (account address, target address, compressed state data) to set state for.
@@ -222,12 +222,15 @@ namespace Nekoyume.Action
             try
             {
 #if !LIB9C_DEV_EXTENSIONS && !UNITY_EDITOR
-                if (context.Signer == Operator)
+                // The operator is read from the state: it is PatchTableSheet.Operator until a
+                // patch operator rotation is applied (see PatchOperatorRotation).
+                var patchOperator = context.PreviousState.GetPatchOperator();
+                if (context.Signer == patchOperator)
                 {
                     Log.Information(
                         "Skip CheckPermission since {TxId} had been signed by the operator({Operator}).",
                         context.TxId,
-                        Operator
+                        patchOperator
                     );
                 }
                 else

@@ -845,6 +845,7 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
         var expectedBegin = new[]
         {
             nameof(RotateValidatorConsensusKey),
+            nameof(RotatePatchOperator),
             nameof(AllocateGuildReward),
             nameof(AllocateReward),
         };
