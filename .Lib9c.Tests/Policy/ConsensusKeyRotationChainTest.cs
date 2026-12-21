@@ -27,6 +27,7 @@ namespace Lib9c.Tests.Policy
     using Nekoyume.Blockchain.Policy;
     using Nekoyume.Model;
     using Nekoyume.Model.State;
+    using Nekoyume.Module;
     using Nekoyume.Module.ValidatorDelegation;
     using Nekoyume.ValidatorDelegation;
     using Xunit;
@@ -481,6 +482,82 @@ namespace Lib9c.Tests.Policy
                 Assert.Single(chain.GetNextWorldState()!.GetValidatorSet().Validators).PublicKey);
         }
 
+        [Fact]
+        public void PatchOperatorRotation_OnChainAndPlugin()
+        {
+            // The patch operator changes at F on a real chain: the old operator is rejected
+            // from F + 1 (state record), not staged from F (table), and the new operator's
+            // table patch skips the admin check.  The plugin evaluator gives the same states.
+            var newOperatorKey = new PrivateKey();
+            using var rotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
+            {
+                new PatchOperatorRotation.Entry(
+                    _oldKey.Address, PatchTableSheet.Operator, newOperatorKey.Address, Activation),
+            });
+            var oldOperator = PatchTableSheet.Operator;
+            var genesis = MakeGenesisBlock(
+                new AdminState(new PrivateKey().Address, long.MaxValue), _oldKey);
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
+            var plugin = new Lib9c.Plugin.PluginActionEvaluator(
+                new PluginKeyValueStore(testChain.KeyValueStore));
+
+            BlockCommit? lastCommit = null;
+            for (var i = 1L; i < Activation - 1; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
+            }
+
+            Assert.False(ConsensusKeyRotationPolicy.ShouldNotStage(chain, oldOperator));
+            lastCommit = AppendBlock(chain, lastCommit, _oldKey);
+
+            // Next block F: still valid, but this node does not stage it.
+            Assert.False(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, oldOperator));
+            Assert.True(ConsensusKeyRotationPolicy.ShouldNotStage(chain, oldOperator));
+
+            var outsider = new PrivateKey();
+            for (var i = Activation; i <= Activation + 1; i++)
+            {
+                if (i == Activation + 1)
+                {
+                    StagePatch(chain, genesis, newOperatorKey, "ByNewOperator", "ok");
+                    StagePatch(chain, genesis, outsider, "ByOutsider", "no");
+                }
+
+                var block = chain.ProposeBlock(_oldKey, lastCommit);
+                var baseState = chain.GetNextWorldState()!.Trie.Hash;
+                var evaluations = plugin.Evaluate(
+                    Lib9c.ActionEvaluatorCommonComponents.PreEvaluationBlockMarshaller
+                        .Serialize(block),
+                    baseState.ToByteArray());
+                var pluginOutput = Lib9c.ActionEvaluatorCommonComponents.ActionEvaluationMarshaller
+                    .Deserialize(evaluations.Last()).OutputState;
+                lastCommit = Commit(chain, block, _oldKey);
+                Assert.Equal(chain.GetNextWorldState()!.Trie.Hash, pluginOutput);
+            }
+
+            var state = chain.GetNextWorldState()!;
+            Assert.Equal(newOperatorKey.Address, state.GetPatchOperator());
+            Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, oldOperator));
+            Assert.False(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, newOperatorKey.Address));
+            Assert.Equal(
+                "ok",
+                new World(state).GetSheetCsv(Addresses.TableSheet.Derive("ByNewOperator")));
+            Assert.Null(new World(state).GetLegacyState(Addresses.TableSheet.Derive("ByOutsider")));
+        }
+
+        private static void StagePatch(
+            BlockChain chain, Block genesis, PrivateKey signer, string tableName, string csv)
+        {
+            var patch = new PatchTableSheet { TableName = tableName, TableCsv = csv };
+            var tx = Transaction.Create(
+                chain.GetNextTxNonce(signer.Address),
+                signer,
+                genesis.Hash,
+                new[] { patch.PlainValue });
+            Assert.True(chain.StageTransaction(tx));
+        }
+
         private static BlockCommit AppendBlock(
             BlockChain chain, BlockCommit? lastCommit, params PrivateKey[] signers)
         {
@@ -540,6 +617,9 @@ namespace Lib9c.Tests.Policy
         }
 
         private static Block MakeGenesisBlock(params PrivateKey[] validatorKeys)
+            => MakeGenesisBlock(null, validatorKeys);
+
+        private static Block MakeGenesisBlock(AdminState? adminState, params PrivateKey[] validatorKeys)
         {
             var nonce = new byte[] { 0x00, 0x01, 0x02, 0x03 };
             var (_, pendingActivation) = ActivationKey.Create(new PrivateKey(), nonce);
@@ -550,6 +630,7 @@ namespace Lib9c.Tests.Policy
                 TableSheetsImporter.ImportSheets(),
                 new GoldDistribution[0],
                 new[] { pendingActivation },
+                adminState: adminState,
                 minerPrivateKey: validatorKeys[0],
                 signerPrivateKey: validatorKeys[0]);
         }

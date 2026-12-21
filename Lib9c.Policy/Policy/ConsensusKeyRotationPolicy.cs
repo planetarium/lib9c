@@ -3,6 +3,8 @@ using System;
 using Libplanet.Action.State;
 using Libplanet.Blockchain;
 using Libplanet.Crypto;
+using Nekoyume.Action;
+using Nekoyume.Module;
 using Nekoyume.Module.ValidatorDelegation;
 using Nekoyume.ValidatorDelegation;
 using Serilog;
@@ -18,7 +20,9 @@ namespace Nekoyume.Blockchain.Policy
         /// Returns <see langword="true"/> if a transaction signed by <paramref name="signer"/>
         /// is invalid in the next block of <paramref name="blockChain"/> (the block at
         /// <c>Tip.Index + 1</c>), i.e. the state that the next block is evaluated on already
-        /// has a revoked rotation record of the signer.
+        /// has a revoked rotation record of the signer: a rotated validator operator
+        /// (<see cref="ConsensusKeyRotation"/>) or a replaced patch operator
+        /// (<see cref="PatchOperatorRotation"/>).
         /// <para>
         /// This is a block validity rule (<see cref="BlockPolicySource"/>), so it must give the
         /// same answer on every node, including a node that re-validates old blocks:
@@ -56,7 +60,7 @@ namespace Nekoyume.Blockchain.Policy
         /// </returns>
         public static bool IsRevokedSigner(BlockChain blockChain, Address signer)
             => GetStateForNextBlock(blockChain) is { } state
-                && state.IsRevokedValidatorOperator(signer);
+                && IsRevokedIn(state, signer);
 
         /// <summary>
         /// Returns <see langword="true"/> if a node should not stage or propose a transaction
@@ -93,8 +97,10 @@ namespace Nekoyume.Blockchain.Policy
             long nextIndex = blockChain.Tip.Index + 1;
             if (cache.State is { } state)
             {
-                return state.IsRevokedValidatorOperator(signer)
+                return IsRevokedIn(state, signer)
                     || IsScheduled(() => ConsensusKeyRotation.IsScheduledRevokedSigner(
+                        signer, nextIndex, () => state))
+                    || IsScheduled(() => PatchOperatorRotation.IsScheduledRevokedSigner(
                         signer, nextIndex, () => state));
             }
 
@@ -103,8 +109,18 @@ namespace Nekoyume.Blockchain.Policy
             // least what the table schedules (possibly an operator of another planet too), and
             // only for staging; the block validation reads the state and fails on its own.
             return cache.Failed
-                && IsScheduled(() => ConsensusKeyRotation.IsScheduledOperator(signer, nextIndex));
+                && (IsScheduled(() => ConsensusKeyRotation.IsScheduledOperator(signer, nextIndex))
+                    || IsScheduled(
+                        () => PatchOperatorRotation.IsScheduledOperator(signer, nextIndex)));
         }
+
+        /// <summary>
+        /// Whether <paramref name="signer"/> is revoked in <paramref name="state"/>: a rotated
+        /// validator operator, or a replaced patch operator.  Both are records written by the
+        /// rotation actions when they are applied, never removed.
+        /// </summary>
+        private static bool IsRevokedIn(IWorldState state, Address signer)
+            => state.IsRevokedValidatorOperator(signer) || state.IsRevokedPatchOperator(signer);
 
         /// <summary>
         /// Evaluates a table rule.  A table that cannot be loaded (a type initialization

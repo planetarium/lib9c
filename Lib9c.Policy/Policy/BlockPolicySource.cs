@@ -173,8 +173,8 @@ namespace Nekoyume.Blockchain.Policy
         }
 
         /// <summary>
-        /// Logs an error if the built-in consensus key rotation table is inconsistent or cannot
-        /// be loaded (e.g. a malformed hex value).  It never throws: the block validity rules do
+        /// Logs an error if the built-in consensus key rotation table or the patch operator
+        /// rotation table is inconsistent or cannot be loaded (e.g. a malformed hex value).  It never throws: the block validity rules do
         /// not depend on the table, and a node must not stop because of it.
         /// </summary>
         internal static void ReportRotationTableProblem()
@@ -191,6 +191,20 @@ namespace Nekoyume.Blockchain.Policy
             catch (Exception e)
             {
                 Log.Error(e, "[ConsensusKeyRotation] The built-in rotation table cannot be loaded.");
+            }
+
+            try
+            {
+                if (PatchOperatorRotation.CheckDefaultTable() is { } problem)
+                {
+                    Log.Error(
+                        "[PatchOperatorRotation] The built-in rotation table is invalid: {Problem}",
+                        problem);
+                }
+            }
+            catch (Exception e)
+            {
+                Log.Error(e, "[PatchOperatorRotation] The built-in rotation table cannot be loaded.");
             }
         }
 
