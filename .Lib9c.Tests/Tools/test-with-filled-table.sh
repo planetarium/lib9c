@@ -8,11 +8,14 @@
 # PatchOperatorRotation.DefaultEntries with sample entries made from fixed test keys (no real
 # key), runs the suite there, prints the summary and the failed tests, and removes the worktree.
 #
+# The script fails (non-zero) if the tables cannot be filled, the tests do not run, or the
+# failures of a full run are not exactly the expected ones.
+#
 # Expected failures: only the two pinned-table checks of ConsensusKeyRotationTableTest
 # (DefaultTable_MatchesPinnedTable, DefaultOperatorTable_MatchesPinnedTable), which compare the
 # built-in tables with this branch's empty copies.  Anything else is a test or a behavior that depends
 # on the table being empty.
-set -uo pipefail
+set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/lib9c-filled-table.XXXXXX")"
@@ -53,9 +56,33 @@ assert old in s, "patch table"
 patch.write_text(s.replace(old, new))
 PY
 
+# Make sure the tables were filled (the fill above fails the script on its own if a marker
+# is not found; this is a second check on the result).
+grep -q 'ParseHex("0000000000000000000000000000000000000000000000000000000000001001")' \
+  "$work/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs"
+grep -q 'ParseHex("0000000000000000000000000000000000000000000000000000000000001004")' \
+  "$work/Lib9c/Action/PatchOperatorRotation.cs"
+
 echo "filled tables in $work; running the tests (log: $log)"
-dotnet test "$work/.Lib9c.Tests" --nologo "$@" >"$log" 2>&1
-status=$?
-grep -E "^\s+(실패|Failed) " "$log" | sed -E 's/ \[[0-9]+ m?s\]$//' | sort -u
-grep -E "(통과|실패|Passed|Failed)!" "$log" | tail -1
-exit $status
+dotnet test "$work/.Lib9c.Tests" --nologo "$@" >"$log" 2>&1 || true
+summary="$(grep -E "(통과|실패|Passed|Failed)!" "$log" | tail -1 || true)"
+if [[ -z "$summary" ]]; then
+  echo "the tests did not run (build failure?): see $log" >&2
+  exit 1
+fi
+
+failed="$(grep -E "^\s+(실패|Failed) " "$log" | sed -E 's/^\s+(실패|Failed) //; s/ \[[0-9.]+ m?s\]$//' | sort -u || true)"
+expected="$(printf '%s\n' \
+  "Lib9c.Tests.ValidatorDelegation.ConsensusKeyRotationTableTest.DefaultOperatorTable_MatchesPinnedTable" \
+  "Lib9c.Tests.ValidatorDelegation.ConsensusKeyRotationTableTest.DefaultTable_MatchesPinnedTable" | sort)"
+echo "$failed"
+echo "$summary"
+if [[ $# -gt 0 ]]; then
+  echo "(extra dotnet test arguments given: the expected-failure check is skipped)"
+  exit 0
+fi
+if [[ "$failed" != "$expected" ]]; then
+  echo "FAIL: the failures are not exactly the two pinned-table checks" >&2
+  exit 1
+fi
+echo "OK: only the two pinned-table checks failed"
