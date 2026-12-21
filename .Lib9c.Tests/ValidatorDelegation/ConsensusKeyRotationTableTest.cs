@@ -41,6 +41,18 @@ namespace Lib9c.Tests.ValidatorDelegation
         {
         };
 
+        /// <summary>
+        /// The validator operator of Odin (mainnet and internal network alike).
+        /// </summary>
+        private static readonly Libplanet.Crypto.Address OdinValidator =
+            new Libplanet.Crypto.Address("0x8E1b572db70aB80bb02783A0D2c594A0edE6db28");
+
+        /// <summary>
+        /// The validator operator of Heimdall (mainnet and internal network alike).
+        /// </summary>
+        private static readonly Libplanet.Crypto.Address HeimdallValidator =
+            new Libplanet.Crypto.Address("0x088d96AF8e90b8B2040AeF7B3BF7d375C9E421f7");
+
         private readonly ITestOutputHelper _output;
 
         public ConsensusKeyRotationTableTest(ITestOutputHelper output)
@@ -85,6 +97,59 @@ namespace Lib9c.Tests.ValidatorDelegation
                 PatchOperatorRotation.DefaultTable.ToArray(),
                 ConsensusKeyRotation.DefaultTable.ToArray());
             Assert.Null(PatchOperatorRotation.CheckDefaultTable());
+        }
+
+        /// <summary>
+        /// When the tables are filled, every height is in its planet's range (Odin above
+        /// 20,700,000; Heimdall between 12,200,000 and 20,000,000, so the two cannot be
+        /// swapped), and every patch operator entry has the height of a consensus key rotation
+        /// of the same chain.  Empty tables pass.
+        /// </summary>
+        [Fact]
+        public void DefaultTable_HeightsAreInThePlanetsRanges()
+        {
+            var problems = HeightProblems(
+                ConsensusKeyRotation.DefaultTable.Select(e => (e.Operator, e.ActivationHeight)),
+                PatchOperatorRotation.DefaultTable.Select(e => (e.ChainValidator, e.ActivationHeight)));
+            Assert.Empty(problems);
+        }
+
+        /// <summary>
+        /// The range check itself, on made-up tables: it catches swapped planets, a past or a
+        /// zero height and an operator height that differs from its chain's.
+        /// </summary>
+        [Fact]
+        public void HeightProblems_CatchesWrongHeights()
+        {
+            var other = new Libplanet.Crypto.PrivateKey().Address;
+            Assert.Empty(HeightProblems(
+                new[] { (OdinValidator, 20_725_287L), (HeimdallValidator, 12_215_110L) },
+                new[] { (OdinValidator, 20_725_287L), (HeimdallValidator, 12_215_110L) }));
+
+            // An entry of another chain (a sample table) is not range-checked.
+            Assert.Empty(HeightProblems(new[] { (other, 100L) }, new[] { (other, 100L) }));
+
+            // Swapped planets.
+            var swapped = HeightProblems(
+                new[] { (OdinValidator, 12_215_110L), (HeimdallValidator, 20_725_287L) },
+                Array.Empty<(Libplanet.Crypto.Address, long)>());
+            Assert.Equal(2, swapped.Count);
+
+            // Zero (an unfilled height), and a Heimdall height above its admin expiry.
+            var outOfRange = HeightProblems(
+                new[] { (OdinValidator, 0L), (HeimdallValidator, 20_000_000L) },
+                Array.Empty<(Libplanet.Crypto.Address, long)>());
+            Assert.Equal(2, outOfRange.Count);
+
+            // The operator table's height differs from the consensus table's.
+            Assert.Single(HeightProblems(
+                new[] { (OdinValidator, 20_725_287L) },
+                new[] { (OdinValidator, 20_725_288L) }));
+
+            // An operator entry without a consensus entry of its chain.
+            Assert.Single(HeightProblems(
+                new[] { (OdinValidator, 20_725_287L) },
+                new[] { (HeimdallValidator, 12_215_110L) }));
         }
 
         [Fact]
@@ -133,6 +198,27 @@ namespace Lib9c.Tests.ValidatorDelegation
             var fingerprint = RotationTableDump.Fingerprint(lines);
 
             Assert.Empty(RotationTableDump.Verify(lines, fingerprint, allowInternal: true));
+
+            // An internal artifact must not carry a mainnet value.
+            var mainnetLine =
+                "operator=0x8E1b572db70aB80bb02783A0D2c594A0edE6db28 old=03a0f95711564d10c60ba" +
+                "1889d068c26cb8e5fcd5211d5aeb8810e133d629aa306 new=020742b8dcaf67ebd14ce65540c" +
+                "9977d02fe7a93619d603256f60a88a891314f16 recipient=0x6A4Ce881CCBE8DC00d292fDfB" +
+                "489fc5bFCc44Cb8 activation=20725287";
+            Assert.Equal(
+                2,
+                RotationTableDump.Verify(new[] { internalLine, mainnetLine }, null, true).Count);
+            var mainnetOperatorLine =
+                "patch-operator chain=0x8E1b572db70aB80bb02783A0D2c594A0edE6db28 " +
+                "old=0x3fe3106a3547488e157AED606587580e80375295 " +
+                "new=0x49fb820e1babf27216e83dfc9ff476266dec77cb admin=0x4 " +
+                "admin-valid-until=20000000 activation=20725287";
+            Assert.Single(RotationTableDump.Verify(new[] { mainnetOperatorLine }, null, true));
+
+            // And the mainnet judgment accepts the mainnet values.
+            Assert.DoesNotContain(
+                RotationTableDump.Verify(new[] { mainnetLine, mainnetOperatorLine }, null, false),
+                problem => problem.Contains("mainnet", StringComparison.Ordinal));
             // Two internal values, and no patch-operator entry for the chain.
             Assert.Equal(3, RotationTableDump.Verify(lines, fingerprint, false).Count);
             Assert.Single(RotationTableDump.Verify(lines, new string('0', 64), true));
@@ -217,6 +303,41 @@ namespace Lib9c.Tests.ValidatorDelegation
                 report);
             _output.WriteLine(report);
             Assert.Empty(problems);
+        }
+
+        private static List<string> HeightProblems(
+            IEnumerable<(Libplanet.Crypto.Address Chain, long Height)> consensus,
+            IEnumerable<(Libplanet.Crypto.Address Chain, long Height)> patch)
+        {
+            var problems = new List<string>();
+            var consensusList = consensus.ToList();
+            var patchList = patch.ToList();
+            foreach (var (chain, height) in consensusList.Concat(patchList))
+            {
+                if (chain.Equals(OdinValidator) && height <= 20_700_000L)
+                {
+                    problems.Add($"Odin height {height} is not above 20,700,000");
+                }
+
+                if (chain.Equals(HeimdallValidator)
+                    && (height <= 12_200_000L || height >= 20_000_000L))
+                {
+                    problems.Add(
+                        $"Heimdall height {height} is not between 12,200,000 and 20,000,000");
+                }
+            }
+
+            foreach (var (chain, height) in patchList)
+            {
+                if (!consensusList.Contains((chain, height)))
+                {
+                    problems.Add(
+                        $"patch operator entry of {chain} at {height} has no consensus key "
+                        + "rotation of the same chain at that height");
+                }
+            }
+
+            return problems;
         }
 
         private static List<string> AllDefaultLines()

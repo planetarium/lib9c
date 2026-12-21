@@ -39,6 +39,23 @@ namespace Lib9c.Tests.ValidatorDelegation
             "0x39d493363CB6eD88f96235Feb699Edf76020F749",
         };
 
+        /// <summary>
+        /// The values of the mainnet rotation (2026-12-22): the new consensus public keys and
+        /// the reward recipients of Odin and Heimdall, and the new patch operator.  An internal
+        /// network artifact with any of them would carry the mainnet table: built from the
+        /// wrong branch, it would read the internal network's state with the mainnet's
+        /// addresses.  (The old keys and the validator operators are shared by both networks,
+        /// so they are not listed.)
+        /// </summary>
+        public static readonly IReadOnlyList<string> MainnetValues = new[]
+        {
+            "020742b8dcaf67ebd14ce65540c9977d02fe7a93619d603256f60a88a891314f16",
+            "0322376c56653c2b5fbd65c77ae3e204fac0518ad7daebfc4c1e9e3c6757e19f33",
+            "0x6A4Ce881CCBE8DC00d292fDfB489fc5bFCc44Cb8",
+            "0x0AeFf2a54aB390f86397F132f9Ce4e3639e94897",
+            "0x49Fb820E1BABF27216e83DfC9fF476266Dec77CB",
+        };
+
         private const string TableTypeName = "Nekoyume.ValidatorDelegation.ConsensusKeyRotation";
 
         private const string OperatorTableTypeName = "Nekoyume.Action.PatchOperatorRotation";
@@ -46,7 +63,9 @@ namespace Lib9c.Tests.ValidatorDelegation
         /// <summary>
         /// Judges a dumped table: its fingerprint must be <paramref name="expectedFingerprint"/>
         /// (if given), and it must not have a value of the internal network (unless
-        /// <paramref name="allowInternal"/>).
+        /// <paramref name="allowInternal"/>).  With <paramref name="allowInternal"/> (an
+        /// internal artifact) it must not have a value of the mainnet
+        /// (<see cref="MainnetValues"/>) instead.
         /// </summary>
         /// <param name="lines">The entries from <see cref="Dump"/>.</param>
         /// <param name="expectedFingerprint">The expected <see cref="Fingerprint"/>, or
@@ -122,6 +141,17 @@ namespace Lib9c.Tests.ValidatorDelegation
                     if (lines.Any(line => line.Contains(value, StringComparison.OrdinalIgnoreCase)))
                     {
                         problems.Add($"internal network value found: {value}");
+                    }
+                }
+            }
+            else
+            {
+                // An internal (or older) artifact must not carry the mainnet table.
+                foreach (var value in MainnetValues)
+                {
+                    if (lines.Any(line => line.Contains(value, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        problems.Add($"mainnet value found in an internal artifact: {value}");
                     }
                 }
             }
