@@ -76,8 +76,28 @@ namespace Nekoyume.Action
         // WARNING:
         // - Never remove or edit an entry once it has been released.
         // - The table is network specific, like the consensus key rotation table.
-        private static readonly ImmutableArray<Entry> DefaultEntries =
-            ImmutableArray<Entry>.Empty;
+        // MAINNET (2026-12 patch operator rotation).  Never deploy to the internal network.
+        // The admin values are the mainnet's current AdminState, unchanged (read 2026-12-21:
+        // Odin's has already expired, Heimdall's is valid until 20,000,000).  The expiry is
+        // written as it is but is not a defense: RenewAdminState does not check it, so the admin
+        // key can renew it.  The admin keys are cold wallets outside the leak, so they are kept.
+        private static readonly ImmutableArray<Entry> DefaultEntries = ImmutableArray.Create(
+            // Odin
+            Entry.FromHex(
+                "0x8E1b572db70aB80bb02783A0D2c594A0edE6db28",
+                "0x3fe3106a3547488e157AED606587580e80375295",
+                "0x49Fb820E1BABF27216e83DfC9fF476266Dec77CB",
+                "0xa1ef9701F151244F9aA7131639990c4664d2aEeF",
+                20000000L,
+                20725287L),
+            // Heimdall
+            Entry.FromHex(
+                "0x088d96AF8e90b8B2040AeF7B3BF7d375C9E421f7",
+                "0x3fe3106a3547488e157AED606587580e80375295",
+                "0x49Fb820E1BABF27216e83DfC9fF476266Dec77CB",
+                "0xb370948765159F6064f2E8EfC0eB1933CD6f2922",
+                20000000L,
+                12215110L));
 
         private static readonly AsyncLocal<ImmutableArray<Entry>?> OverriddenEntries = new();
 

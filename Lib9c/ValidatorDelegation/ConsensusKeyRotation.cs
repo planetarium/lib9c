@@ -94,8 +94,23 @@ namespace Nekoyume.ValidatorDelegation
         //   public keys, so an artifact built with the internal entries must never be deployed
         //   to the mainnet, and vice versa.  Build and release each network's artifact with its
         //   own table.
-        private static readonly ImmutableArray<Entry> DefaultEntries =
-            ImmutableArray<Entry>.Empty;
+        // MAINNET (2026-12 validator consensus key rotation).  Never deploy to the internal
+        // network.  Values are public only (key ceremony record, 2026-12-21).
+        private static readonly ImmutableArray<Entry> DefaultEntries = ImmutableArray.Create(
+            // Odin
+            Entry.FromHex(
+                "0x8E1b572db70aB80bb02783A0D2c594A0edE6db28",
+                "03a0f95711564d10c60ba1889d068c26cb8e5fcd5211d5aeb8810e133d629aa306",
+                "020742b8dcaf67ebd14ce65540c9977d02fe7a93619d603256f60a88a891314f16",
+                "0x6A4Ce881CCBE8DC00d292fDfB489fc5bFCc44Cb8",
+                20725287L),
+            // Heimdall
+            Entry.FromHex(
+                "0x088d96AF8e90b8B2040AeF7B3BF7d375C9E421f7",
+                "03e3121bba80e0e9599c75d59c911bb3f9dfe90d3fe7193db1085a0b0d95d0ed7e",
+                "0322376c56653c2b5fbd65c77ae3e204fac0518ad7daebfc4c1e9e3c6757e19f33",
+                "0x0AeFf2a54aB390f86397F132f9Ce4e3639e94897",
+                12215110L));
 
         private static readonly AsyncLocal<ImmutableArray<Entry>?> OverriddenEntries = new();
 

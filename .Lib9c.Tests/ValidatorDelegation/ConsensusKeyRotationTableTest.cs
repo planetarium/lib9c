@@ -25,9 +25,11 @@ namespace Lib9c.Tests.ValidatorDelegation
         /// Change it only together with <c>ConsensusKeyRotation.DefaultEntries</c>, after
         /// checking every value against the key ceremony record.
         /// </summary>
-        /// <remarks>The mainnet values are not decided yet, so the table is empty.</remarks>
+        /// <remarks>The mainnet table (2026-12 rotation).</remarks>
         private static readonly string[] PinnedTable =
         {
+            "operator=0x8E1b572db70aB80bb02783A0D2c594A0edE6db28 old=03a0f95711564d10c60ba1889d068c26cb8e5fcd5211d5aeb8810e133d629aa306 new=020742b8dcaf67ebd14ce65540c9977d02fe7a93619d603256f60a88a891314f16 recipient=0x6A4Ce881CCBE8DC00d292fDfB489fc5bFCc44Cb8 activation=20725287",
+            "operator=0x088d96AF8e90b8B2040AeF7B3BF7d375C9E421f7 old=03e3121bba80e0e9599c75d59c911bb3f9dfe90d3fe7193db1085a0b0d95d0ed7e new=0322376c56653c2b5fbd65c77ae3e204fac0518ad7daebfc4c1e9e3c6757e19f33 recipient=0x0AeFf2a54aB390f86397F132f9Ce4e3639e94897 activation=12215110",
         };
 
         /// <summary>
@@ -35,10 +37,11 @@ namespace Lib9c.Tests.ValidatorDelegation
         /// <see cref="RotationTableDump.DescribeOperators"/>.  Change it only together with
         /// <c>PatchOperatorRotation.DefaultEntries</c>.
         /// </summary>
-        /// <remarks>The new operator is not decided yet, so the table is empty.  The internal
-        /// network's operator values are to be added to the internal values later.</remarks>
+        /// <remarks>The mainnet table (2026-12 rotation).</remarks>
         private static readonly string[] PinnedOperatorTable =
         {
+            "patch-operator chain=0x8E1b572db70aB80bb02783A0D2c594A0edE6db28 old=0x3fe3106a3547488e157AED606587580e80375295 new=0x49Fb820E1BABF27216e83DfC9fF476266Dec77CB admin=0xa1ef9701F151244F9aA7131639990c4664d2aEeF admin-valid-until=20000000 activation=20725287",
+            "patch-operator chain=0x088d96AF8e90b8B2040AeF7B3BF7d375C9E421f7 old=0x3fe3106a3547488e157AED606587580e80375295 new=0x49Fb820E1BABF27216e83DfC9fF476266Dec77CB admin=0xb370948765159F6064f2E8EfC0eB1933CD6f2922 admin-valid-until=20000000 activation=12215110",
         };
 
         /// <summary>
