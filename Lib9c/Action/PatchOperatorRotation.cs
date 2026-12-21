@@ -63,8 +63,11 @@ namespace Nekoyume.Action
         // The activation height must be the planet's consensus key rotation height (Validate
         // checks it): both are applied by the begin-block actions of the same block.  The admin
         // address and its expiry are written to the AdminState at F: use the current ones, read
-        // from the mainnet state, even if already expired (Odin): never move an expired admin's
-        // expiry after F, that would revive it.
+        // from the mainnet state, even if already expired (Odin).  The expiry is not a defense:
+        // RenewAdminState does not check it, so the holder of the admin key can renew an
+        // expired admin at any time (and the rotation writes the table's value back only within
+        // its window).  Keep the admin address only if its key is not leaked; otherwise put a
+        // new admin address here.
         //
         // When this table changes, update the pinned copy in
         // .Lib9c.Tests/ValidatorDelegation/ConsensusKeyRotationTableTest.cs in the same commit,
@@ -235,14 +238,16 @@ namespace Nekoyume.Action
         /// <list type="bullet">
         /// <item><description>Every entry's <see cref="Entry.ChainValidator"/> is the operator
         /// of a consensus key rotation entry with the same activation height, so a typo in it
-        /// is caught and the chain is recognized by the miner of the block <c>F</c>.
+        /// is caught and the chain is recognized by the block <c>F</c> (its miner or the signers
+        /// of its last commit, see <see cref="IsBlockOfChain"/>).
         /// </description></item>
         /// <item><description>The entries of one chain form a chain ordered by the activation
         /// height: the first one replaces <see cref="PatchTableSheet.Operator"/>, each later one
         /// starts from the previous new operator, the activation windows do not overlap, and no
         /// operator comes back.</description></item>
         /// <item><description>The admin address is neither operator.  The admin expiry may be at
-        /// or before the activation height (an expired admin is kept expired, never revived).</description></item>
+        /// or before the activation height (it is written as it is; the expiry does not stop
+        /// the admin key, which can renew it with <c>RenewAdminState</c>).</description></item>
         /// </list>
         /// </summary>
         /// <param name="entries">The entries to check.</param>
@@ -285,9 +290,13 @@ namespace Nekoyume.Action
                 }
 
                 // The expiry may be at or before F: an admin that has already expired (e.g. the
-                // Odin admin, valid until 20,000,000) is written as it is and stays expired.
-                // Moving it after F would revive an expired admin.  Once the operator has been
-                // rotated a missing admin state is still denied (ActionBase.CheckPermission).
+                // Odin admin, valid until 20,000,000) is written as it is.  It is not kept
+                // expired: RenewAdminState does not check the expiry, so the holder of the admin
+                // key can renew it after F (only within the window is it written back to the
+                // table's value, and a renewal earlier in the same block still applies to that
+                // block).  So the table's admin address must be a key outside the leak (on the
+                // mainnet the admins are cold wallets).  Once the operator has been rotated a
+                // missing admin state is still denied (ActionBase.CheckPermission).
                 if (entry.AdminValidUntil < 0)
                 {
                     throw new ArgumentException(

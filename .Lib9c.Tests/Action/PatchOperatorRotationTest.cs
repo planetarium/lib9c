@@ -334,7 +334,9 @@ namespace Lib9c.Tests.Action
         public void ExpiredAdmin_IsKeptExpired()
         {
             // Odin: the admin (a cold wallet) expired at 20,000,000, before F (about
-            // 20,720,000).  The table keeps the value as it is; the rotation must not revive it.
+            // 20,720,000).  The table keeps the value as it is and the rotation writes it as it
+            // is, never moving the expiry.  (The admin key itself can still renew it with
+            // RenewAdminState, which does not check the expiry: the expiry is not a defense.)
             const long odinActivation = 20_720_000L;
             const long odinAdminValidUntil = 20_000_000L;
             var odinAdmin = new Address("0xa1ef9701f151244f9aa7131639990c4664d2aeef");
@@ -369,7 +371,7 @@ namespace Lib9c.Tests.Action
             Assert.Equal(odinAdminValidUntil, admin.ValidUntil);
             foreach (var index in new[] { odinActivation, odinActivation + 1 })
             {
-                // The admin stays expired; so does everyone but the new operator.
+                // The rotation leaves the admin expired; so is everyone but the new operator.
                 Assert.Throws<PolicyExpiredException>(() => Patch(world, index, odinAdmin));
                 Assert.Throws<PolicyExpiredException>(() => Patch(world, index, OldOperator));
                 Assert.Throws<PolicyExpiredException>(() => Patch(world, index, _attacker));
@@ -475,8 +477,8 @@ namespace Lib9c.Tests.Action
                 other, OldOperator, _newOperator, _admin, AdminValidUntil, 100));
             Rejects(Entry(OldOperator, _newOperator, 101));
 
-            // The admin is not an operator.  Its expiry may be at or before F (kept expired),
-            // but not negative.
+            // The admin is not an operator.  Its expiry may be at or before F (written as it
+            // is), but not negative.
             Rejects(new PatchOperatorRotation.Entry(
                 Validator, OldOperator, _newOperator, _newOperator, AdminValidUntil, 100));
             PatchOperatorRotation.Validate(
