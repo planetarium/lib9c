@@ -2,6 +2,7 @@
 namespace Lib9c.Tests.ValidatorDelegation
 {
     using System;
+    using System.Collections.Generic;
     using System.IO;
     using System.Linq;
     using Nekoyume.ValidatorDelegation;
@@ -28,20 +29,6 @@ namespace Lib9c.Tests.ValidatorDelegation
         {
         };
 
-        /// <summary>
-        /// The values of the internal network's rotation (rehearsal on 2026-12-21): the new
-        /// consensus public keys and the reward recipients of OdinInternal and
-        /// HeimdallInternal.  A mainnet artifact with any of them would rotate the mainnet
-        /// validators to keys that only the internal network uses.
-        /// </summary>
-        private static readonly string[] InternalNetworkValues =
-        {
-            "023eb4780cdccf384b0cb9058a565ee6145ef0373a80e9a07022046b1e102b9fdd",
-            "02d326843ce8b0ae87e4cdc1f31cfb9361f33c763ae1e9e6c30bb27e57e6970c97",
-            "0xA1871534a951fA8E2Ee540f175DC7F154d77E59e",
-            "0x39d493363CB6eD88f96235Feb699Edf76020F749",
-        };
-
         private readonly ITestOutputHelper _output;
 
         public ConsensusKeyRotationTableTest(ITestOutputHelper output)
@@ -59,7 +46,7 @@ namespace Lib9c.Tests.ValidatorDelegation
         public void DefaultTable_HasNoInternalNetworkValue()
         {
             var lines = RotationTableDump.Describe(ConsensusKeyRotation.DefaultTable);
-            foreach (var value in InternalNetworkValues)
+            foreach (var value in RotationTableDump.InternalNetworkValues)
             {
                 Assert.DoesNotContain(
                     lines,
@@ -106,11 +93,37 @@ namespace Lib9c.Tests.ValidatorDelegation
             _output.WriteLine(RotationTableDump.Report(lib9c, dumped));
         }
 
+        [Fact]
+        public void Verify_JudgesFingerprintAndInternalValues()
+        {
+            var internalLine =
+                "operator=0x8E1b572db70aB80bb02783A0D2c594A0edE6db28 old=03a0f95711564d10c60ba" +
+                "1889d068c26cb8e5fcd5211d5aeb8810e133d629aa306 new=023eb4780cdccf384b0cb9058a5" +
+                "65ee6145ef0373a80e9a07022046b1e102b9fdd recipient=0xA1871534a951fA8E2Ee540f17" +
+                "5DC7F154d77E59e activation=20945185";
+            var lines = new[] { internalLine };
+            var fingerprint = RotationTableDump.Fingerprint(lines);
+
+            Assert.Empty(RotationTableDump.Verify(lines, fingerprint, allowInternal: true));
+            Assert.Equal(2, RotationTableDump.Verify(lines, fingerprint, false).Count);
+            Assert.Single(RotationTableDump.Verify(lines, new string('0', 64), true));
+            Assert.Empty(RotationTableDump.Verify(Array.Empty<string>(), null, false));
+            Assert.Equal(
+                RotationTableDump.Fingerprint(Array.Empty<string>()),
+                RotationTableDump.Fingerprint(
+                    RotationTableDump.Describe(ConsensusKeyRotation.DefaultTable)));
+        }
+
         /// <summary>
         /// Dumps the table of the artifact named by the <c>LIB9C_ROTATION_TABLE_ARTIFACT</c>
         /// environment variable (a plugin zip, a directory or a <c>Lib9c.dll</c>) to the file
         /// named by <c>LIB9C_ROTATION_TABLE_OUT</c> (or <c>&lt;artifact&gt;.rotation-table.txt</c>).
-        /// Does nothing without the variable.  See <c>.Lib9c.Tests/Tools/dump-rotation-table.sh</c>.
+        /// With <c>LIB9C_ROTATION_TABLE_VERIFY=1</c> it also judges the table
+        /// (<see cref="RotationTableDump.Verify"/>, expected fingerprint in
+        /// <c>LIB9C_ROTATION_TABLE_EXPECT</c>, internal values allowed with
+        /// <c>LIB9C_ROTATION_TABLE_ALLOW_INTERNAL=1</c>) and fails if it does not pass.
+        /// Does nothing without the artifact variable.  See
+        /// <c>.Lib9c.Tests/Tools/dump-rotation-table.sh</c>.
         /// </summary>
         [Fact]
         public void DumpArtifactFromEnvironment()
@@ -121,12 +134,27 @@ namespace Lib9c.Tests.ValidatorDelegation
                 return;
             }
 
-            var report = RotationTableDump.Report(artifact, RotationTableDump.Dump(artifact));
+            var lines = RotationTableDump.Dump(artifact);
+            var report = RotationTableDump.Report(artifact, lines);
+            var verify = Environment.GetEnvironmentVariable("LIB9C_ROTATION_TABLE_VERIFY") == "1";
+            IReadOnlyList<string> problems = Array.Empty<string>();
+            if (verify)
+            {
+                problems = RotationTableDump.Verify(
+                    lines,
+                    Environment.GetEnvironmentVariable("LIB9C_ROTATION_TABLE_EXPECT"),
+                    Environment.GetEnvironmentVariable("LIB9C_ROTATION_TABLE_ALLOW_INTERNAL") == "1");
+                report += problems.Count == 0
+                    ? "verdict: PASS\n"
+                    : "verdict: FAIL\n" + string.Concat(problems.Select(p => $"  - {p}\n"));
+            }
+
             var output = Environment.GetEnvironmentVariable("LIB9C_ROTATION_TABLE_OUT");
             File.WriteAllText(
                 string.IsNullOrEmpty(output) ? artifact + ".rotation-table.txt" : output,
                 report);
             _output.WriteLine(report);
+            Assert.Empty(problems);
         }
     }
 }

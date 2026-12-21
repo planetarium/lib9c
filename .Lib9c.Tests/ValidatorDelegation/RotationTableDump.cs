@@ -25,7 +25,59 @@ namespace Lib9c.Tests.ValidatorDelegation
     /// </summary>
     public static class RotationTableDump
     {
+        /// <summary>
+        /// The values of the internal network's rotation (rehearsal on 2026-12-21): the new
+        /// consensus public keys and the reward recipients of OdinInternal and
+        /// HeimdallInternal.  A mainnet artifact with any of them would rotate the mainnet
+        /// validators to keys that only the internal network uses.
+        /// </summary>
+        public static readonly IReadOnlyList<string> InternalNetworkValues = new[]
+        {
+            "023eb4780cdccf384b0cb9058a565ee6145ef0373a80e9a07022046b1e102b9fdd",
+            "02d326843ce8b0ae87e4cdc1f31cfb9361f33c763ae1e9e6c30bb27e57e6970c97",
+            "0xA1871534a951fA8E2Ee540f175DC7F154d77E59e",
+            "0x39d493363CB6eD88f96235Feb699Edf76020F749",
+        };
+
         private const string TableTypeName = "Nekoyume.ValidatorDelegation.ConsensusKeyRotation";
+
+        /// <summary>
+        /// Judges a dumped table: its fingerprint must be <paramref name="expectedFingerprint"/>
+        /// (if given), and it must not have a value of the internal network (unless
+        /// <paramref name="allowInternal"/>).
+        /// </summary>
+        /// <param name="lines">The entries from <see cref="Dump"/>.</param>
+        /// <param name="expectedFingerprint">The expected <see cref="Fingerprint"/>, or
+        /// <see langword="null"/> not to check it.</param>
+        /// <param name="allowInternal">Whether the internal network's values are allowed
+        /// (when checking an internal artifact).</param>
+        /// <returns>The problems; empty if the table passes.</returns>
+        public static IReadOnlyList<string> Verify(
+            IReadOnlyList<string> lines, string? expectedFingerprint, bool allowInternal)
+        {
+            var problems = new List<string>();
+            var fingerprint = Fingerprint(lines);
+            if (!string.IsNullOrEmpty(expectedFingerprint)
+                && !string.Equals(
+                    fingerprint, expectedFingerprint.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                problems.Add(
+                    $"table fingerprint {fingerprint} is not the expected {expectedFingerprint}");
+            }
+
+            if (!allowInternal)
+            {
+                foreach (var value in InternalNetworkValues)
+                {
+                    if (lines.Any(line => line.Contains(value, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        problems.Add($"internal network value found: {value}");
+                    }
+                }
+            }
+
+            return problems;
+        }
 
         /// <summary>
         /// Reads the table of the artifact at <paramref name="path"/>.
