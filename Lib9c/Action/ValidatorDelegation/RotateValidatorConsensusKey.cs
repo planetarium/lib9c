@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Bencodex.Types;
 using Lib9c;
 using Libplanet.Action;
@@ -213,7 +214,7 @@ namespace Nekoyume.Action.ValidatorDelegation
             {
                 return read();
             }
-            catch (Exception)
+            catch (Exception e) when (!IsFatal(e))
             {
                 return default;
             }
@@ -229,10 +230,22 @@ namespace Nekoyume.Action.ValidatorDelegation
             {
                 return update(world);
             }
-            catch (Exception)
+            catch (Exception e) when (!IsFatal(e))
             {
                 return world;
             }
         }
+
+        /// <summary>
+        /// Exceptions of the process, not of the state: they are never swallowed (the node must
+        /// not go on as if the side job had merely been skipped).
+        /// </summary>
+        private static bool IsFatal(Exception e)
+            => e is OutOfMemoryException
+                or StackOverflowException
+                or InsufficientExecutionStackException
+                or ThreadAbortException
+                or AccessViolationException
+                or OperationCanceledException;
     }
 }

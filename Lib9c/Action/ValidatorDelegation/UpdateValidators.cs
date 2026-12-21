@@ -104,8 +104,13 @@ namespace Nekoyume.Action.ValidatorDelegation
             List<Validator> listed;
             try
             {
+                // A list forged before the protected range may repeat a key or carry a power of
+                // zero or less, which a ValidatorSet refuses: keep the first entry of each key
+                // with a positive power.
                 listed = new ValidatorRepository(world, context).GetValidatorList().ActiveSet()
-                    .Where(v => allowed.Contains(v.PublicKey))
+                    .Where(v => allowed.Contains(v.PublicKey) && v.Power.Sign > 0)
+                    .GroupBy(v => v.PublicKey)
+                    .Select(g => g.First())
                     .ToList();
             }
             catch (Exception)

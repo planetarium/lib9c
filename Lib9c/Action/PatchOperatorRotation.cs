@@ -26,17 +26,18 @@ namespace Nekoyume.Action
     /// <see cref="Entry.ChainValidator"/> (<see cref="IsMinerOfChain"/>).  The miner comes from
     /// the block header, so the old operator cannot forge it, unlike any state it could write
     /// before the rotation with <see cref="SetAddressState"/> or
-    /// <see cref="RemoveAddressState"/>.  The action then writes the rotation record and the
-    /// admin state over whatever is there, and the actions and the block policy read the
-    /// record, so a rotation applies from the block that executes it (<c>F</c>), never
+    /// <see cref="RemoveAddressState"/>.  The actions and the block policy read the record the
+    /// rotation writes, so a rotation applies from the block that executes it (<c>F</c>), never
     /// retroactively.
     /// </para>
     /// <para>
-    /// When the table is empty, the rotation code paths behave exactly as before.  Two rules
-    /// of this code apply whatever the table is, from the plugin range that ships it: the state
-    /// patch actions cannot write the protected accounts
-    /// (<see cref="Nekoyume.Module.PatchOperatorModule.ThrowIfProtectedStateTarget"/>), and
-    /// <c>PromoteValidator</c> is refused while the consensus key rotation table is not empty.
+    /// The action writes the admin state, the record and the revoked mark in every block of the
+    /// window whose miner matches, with the entry's height, without reading what is there.
+    /// With an empty table the actions read the record written at F (a later release keeps
+    /// the new operator); with no record either, the operator is
+    /// <see cref="PatchTableSheet.Operator"/> as before.  The state patch actions cannot write
+    /// the protected accounts whatever the table is, from the plugin range that ships this code
+    /// (<see cref="Nekoyume.Module.PatchOperatorModule.ThrowIfProtectedStateTarget"/>).
     /// </para>
     /// </summary>
     public static class PatchOperatorRotation

@@ -376,6 +376,87 @@ public class Round8AttackRegressionTest : ValidatorDelegationTestBase
         Assert.Equal(_newKey.PublicKey, Assert.Single(world.GetValidatorSet().Validators).PublicKey);
     }
 
+    // Ninth review N2: the validator list is forged before S (garbage, 150 large entries, the
+    // new key repeated with the old key in between).  The rotation applies and the set is the
+    // new key only.
+    [Theory]
+    [InlineData("garbage")]
+    [InlineData("big150")]
+    [InlineData("dupNewKey")]
+    public void N2_ForgedValidatorListBeforeS(string what)
+    {
+        var world = Setup(out var height);
+        IValue forged = what switch
+        {
+            "garbage" => List.Empty.Add("x").Add(1),
+            "big150" => new List(Enumerable.Range(0, 150)
+                .Select(i => new Validator(new PrivateKey().PublicKey, BigInteger.Pow(10, 40) - i))
+                .Select(v => (IValue)v.Bencoded)),
+            _ => new List(new[]
+            {
+                (IValue)new Validator(_newKey.PublicKey, BigInteger.Pow(10, 40)).Bencoded,
+                new Validator(_newKey.PublicKey, 5).Bencoded,
+                new Validator(_oldKey.PublicKey, 7).Bencoded,
+                new Validator(_newKey.PublicKey, BigInteger.Pow(10, 41)).Bencoded,
+            }),
+        };
+        world = world.SetAccount(
+            Addresses.ValidatorList,
+            world.GetAccount(Addresses.ValidatorList).SetState(ValidatorList.Address, forged));
+        var activation = height + 3;
+        using var rotation = Override(activation, both: false);
+        world = UpdateValidators(world, height, Operator);
+        Assert.Equal(_oldKey.PublicKey, Assert.Single(world.GetValidatorSet().Validators).PublicKey);
+
+        world = RotateConsensus(RotatePatch(world, activation, Operator), activation, Operator);
+        world = UpdateValidators(world, activation, Operator);
+        world = RotateConsensus(world, activation + 1, _newKey.Address);
+        world = UpdateValidators(world, activation + 1, _newKey.Address);
+
+        Assert.Equal(_newKey.PublicKey, Assert.Single(world.GetValidatorSet().Validators).PublicKey);
+    }
+
+    // Ninth review N6: before S a small validator is planted in the set and the old key is
+    // listed twice.  The end-block filter must not throw on the repeated key: the planted
+    // validator leaves the set at the first block from S, and after F the set is the new key.
+    [Fact]
+    public void N6_DuplicatedAllowedKeyInList_IsDeduplicated()
+    {
+        var world = Setup(out var height);
+        var attacker = new PrivateKey();
+        world = world.SetValidatorSet(new ValidatorSet(new List<Validator>
+        {
+            new (_oldKey.PublicKey, ValidatorGold.RawValue),
+            new (attacker.PublicKey, ValidatorGold.RawValue / 10),
+        }));
+        var forged = new List(new[]
+        {
+            (IValue)new Validator(_oldKey.PublicKey, 7).Bencoded,
+            new Validator(_oldKey.PublicKey, 5).Bencoded,
+            new Validator(_oldKey.PublicKey, 0).Bencoded,
+        });
+        world = world.SetAccount(
+            Addresses.ValidatorList,
+            world.GetAccount(Addresses.ValidatorList).SetState(ValidatorList.Address, forged));
+        var activation = height + 3;
+        using var rotation = Override(activation, both: false);
+
+        var filtered = new UpdateValidators().Execute(new ActionContext
+        {
+            PreviousState = world,
+            BlockIndex = height,
+            Miner = Operator,
+            IsPolicyAction = true,
+        });
+        Assert.Equal(
+            new Validator(_oldKey.PublicKey, 7),
+            Assert.Single(filtered.GetValidatorSet().Validators));
+
+        world = RotateConsensus(RotatePatch(filtered, activation, Operator), activation, Operator);
+        world = UpdateValidators(world, activation, Operator);
+        Assert.Equal(_newKey.PublicKey, Assert.Single(world.GetValidatorSet().Validators).PublicKey);
+    }
+
     private static string Describe(ValidatorSet set)
         => string.Join(", ", set.Validators.Select(v => $"{v.OperatorAddress}:{v.Power}"));
 
