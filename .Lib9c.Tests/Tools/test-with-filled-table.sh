@@ -71,7 +71,7 @@ if [[ -z "$summary" ]]; then
   exit 1
 fi
 
-failed="$(grep -E "^\s+(실패|Failed) " "$log" | sed -E 's/^\s+(실패|Failed) //; s/ \[[0-9.]+ m?s\]$//' | sort -u || true)"
+failed="$(grep -E "^\s+(실패|Failed) " "$log" | sed -E 's/^\s+(실패|Failed) //; s/ \[[^]]*\]$//' | sort -u || true)"
 expected="$(printf '%s\n' \
   "Lib9c.Tests.ValidatorDelegation.ConsensusKeyRotationTableTest.DefaultOperatorTable_MatchesPinnedTable" \
   "Lib9c.Tests.ValidatorDelegation.ConsensusKeyRotationTableTest.DefaultTable_MatchesPinnedTable" | sort)"
