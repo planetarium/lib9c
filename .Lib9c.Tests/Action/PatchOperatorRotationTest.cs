@@ -94,8 +94,13 @@ namespace Lib9c.Tests.Action
             Assert.Throws<PolicyExpiredException>(
                 () => Patch(world, AdminValidUntil + 1, OldOperator));
 
-            // Applied once.
-            Assert.Same(world, ExecuteRotate(world, activation + 1, _newConsensusKey.Address));
+            // A later block of the window writes the same values again.
+            var again = ExecuteRotate(world, activation + 1, _newConsensusKey.Address);
+            Assert.Equal(world.GetPatchOperator(), again.GetPatchOperator());
+            Assert.Equal(
+                world.GetAccount(Addresses.PatchOperatorRotation).GetState(PatchOperatorModule.CurrentKey),
+                again.GetAccount(Addresses.PatchOperatorRotation).GetState(PatchOperatorModule.CurrentKey));
+            Assert.Equal(world.GetLegacyState(AdminState.Address), again.GetLegacyState(AdminState.Address));
         }
 
         [Fact]
@@ -380,8 +385,9 @@ namespace Lib9c.Tests.Action
             Assert.Equal(
                 "patched", Patch(missing, odinActivation + 1, _newOperator).GetSheetCsv(Sheet));
 
-            // Applied once: the expired admin state counts as applied.
-            Assert.Same(world, ExecuteRotate(world, odinActivation + 1, _newConsensusKey.Address));
+            // A later block of the window writes the same (expired) admin state again.
+            var again = ExecuteRotate(world, odinActivation + 1, _newConsensusKey.Address);
+            Assert.Equal(world.GetLegacyState(AdminState.Address), again.GetLegacyState(AdminState.Address));
         }
 
         [Fact]

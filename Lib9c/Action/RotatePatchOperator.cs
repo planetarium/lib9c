@@ -10,15 +10,16 @@ namespace Nekoyume.Action
     /// A begin-block policy action that executes the patch operator rotations of
     /// <see cref="PatchOperatorRotation.Entries"/>.
     /// <para>
-    /// An entry is applied in a block within its activation window whose miner belongs to the
-    /// entry's chain (<see cref="PatchOperatorRotation.IsMinerOfChain"/>), unless the state is
-    /// already exactly what the entry writes.  It then writes the record, the revoked mark and
-    /// the admin state over whatever is there.  The old operator key may be leaked and could
+    /// An entry is applied in every block within its activation window whose miner belongs to
+    /// the entry's chain (<see cref="PatchOperatorRotation.IsMinerOfChain"/>).  It writes the
+    /// admin state, the record and the revoked mark over whatever is there, with the entry's
+    /// height, so a repeated run writes the same values.  The old operator key may be leaked and could
     /// write any state before the rotation, so the rotation depends on nothing it could write:
     /// not on the current operator, not on a validator delegatee, not on a revoked mark.  After
     /// the rotation the state patch actions cannot write the rotation account or the admin
-    /// state (<see cref="PatchOperatorModule.ThrowIfProtectedStateTarget"/>), so the record
-    /// stays and the entry is not applied again.
+    /// state (<see cref="PatchOperatorModule.ThrowIfProtectedStateTarget"/>).  Within the window an
+    /// admin state renewed by the admin is written back to the table's value in the next block
+    /// (the window is 3600 blocks, about 8 hours).
     /// </para>
     /// <para>
     /// It is a separate action from
@@ -54,13 +55,14 @@ namespace Nekoyume.Action
             foreach (var entry in entries)
             {
                 if (!PatchOperatorRotation.IsInActivationWindow(entry, context.BlockIndex)
-                    || !PatchOperatorRotation.IsMinerOfChain(entry, context.Miner)
-                    || world.IsPatchOperatorRotationApplied(entry))
+                    || !PatchOperatorRotation.IsMinerOfChain(entry, context.Miner))
                 {
                     continue;
                 }
 
-                world = world.ApplyPatchOperatorRotation(entry, context.BlockIndex);
+                // Written in every block of the window whose miner matches, with the entry's
+                // height, so a repeated run writes the same values; nothing is read to decide.
+                world = world.ApplyPatchOperatorRotation(entry, entry.ActivationHeight);
             }
 
             return world;

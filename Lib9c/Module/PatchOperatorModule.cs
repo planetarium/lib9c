@@ -142,24 +142,6 @@ namespace Nekoyume.Module
                     .GetState(address) is not null;
 
         /// <summary>
-        /// Returns <see langword="true"/> if the state is exactly what applying
-        /// <paramref name="entry"/> writes: the record is the entry's [old, new], the old
-        /// operator is revoked, the new one is not, and the admin state is the entry's.
-        /// </summary>
-        /// <param name="worldState">The world state.</param>
-        /// <param name="entry">The rotation entry.</param>
-        /// <returns><see langword="true"/> if the entry is applied.</returns>
-        public static bool IsPatchOperatorRotationApplied(
-            this IWorldState worldState, PatchOperatorRotation.Entry entry)
-            => TryGetRecord(worldState, out var oldOperator, out var newOperator)
-                && oldOperator.Equals(entry.OldOperator)
-                && newOperator.Equals(entry.NewOperator)
-                && worldState.IsRevokedPatchOperator(entry.OldOperator)
-                && !worldState.IsRevokedPatchOperator(entry.NewOperator)
-                && worldState.GetLegacyState(AdminState.Address) is Dictionary admin
-                && IsAdminState(admin, entry);
-
-        /// <summary>
         /// Applies a rotation of the patch operator over whatever the state has: the record,
         /// the revoked mark of the old operator, no revoked mark on the new operator, and the
         /// entry's admin state.  It never reads what the old operator could have written before.
@@ -177,21 +159,9 @@ namespace Nekoyume.Module
                 AdminState.Address,
                 new AdminState(entry.AdminAddress, entry.AdminValidUntil).Serialize());
 
-            // Re-applied within the window (e.g. the admin state was renewed): keep the height
-            // of the record that is already there for this entry, if it is a sane one (not
-            // negative, not after this block).  Anything else is this block's height.
+            // The height is the caller's (the entry's activation height): nothing that is there
+            // is read.
             var recordHeight = height;
-            if (TryGetRecord(world, out var recordedOld, out var recordedNew)
-                && recordedOld.Equals(entry.OldOperator)
-                && recordedNew.Equals(entry.NewOperator)
-                && world.GetAccountState(Addresses.PatchOperatorRotation).GetState(CurrentKey)
-                    is List { Count: >= 5 } existing
-                && existing[4] is Integer recorded
-                && recorded.Value >= BigInteger.Zero
-                && recorded.Value <= height)
-            {
-                recordHeight = (long)recorded.Value;
-            }
 
             var record = List.Empty
                 .Add(StateTypeName)
@@ -235,20 +205,6 @@ namespace Nekoyume.Module
 
             return TryGetRecord(worldState, out var oldOperator, out _)
                 && oldOperator.Equals(address);
-        }
-
-        private static bool IsAdminState(Dictionary serialized, PatchOperatorRotation.Entry entry)
-        {
-            try
-            {
-                var admin = new AdminState(serialized);
-                return admin.AdminAddress.Equals(entry.AdminAddress)
-                    && admin.ValidUntil == entry.AdminValidUntil;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
         }
 
         private static bool TryGetRecord(
