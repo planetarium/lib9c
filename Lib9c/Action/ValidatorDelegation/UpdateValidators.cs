@@ -113,7 +113,7 @@ namespace Nekoyume.Action.ValidatorDelegation
                     .Select(g => g.First())
                     .ToList();
             }
-            catch (Exception)
+            catch (Exception e) when (!RotationExceptionFilter.IsFatal(e))
             {
                 listed = new List<Validator>();
             }
@@ -184,7 +184,7 @@ namespace Nekoyume.Action.ValidatorDelegation
 
                 return guildRepository.World;
             }
-            catch (Exception)
+            catch (Exception e) when (!RotationExceptionFilter.IsFatal(e))
             {
                 // A delegatee that cannot be read (or a planted key without one) is skipped.
                 return world;

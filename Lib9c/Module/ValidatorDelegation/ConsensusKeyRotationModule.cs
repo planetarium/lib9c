@@ -132,7 +132,7 @@ namespace Nekoyume.Module.ValidatorDelegation
                 record = new ValidatorKeyRotationRecord(list);
                 return true;
             }
-            catch (Exception)
+            catch (Exception e) when (!RotationExceptionFilter.IsFatal(e))
             {
                 record = null!;
                 return false;
@@ -243,7 +243,7 @@ namespace Nekoyume.Module.ValidatorDelegation
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception e) when (!RotationExceptionFilter.IsFatal(e))
             {
                 elements.Clear();
             }

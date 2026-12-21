@@ -9,6 +9,7 @@ using Libplanet.Crypto;
 using Nekoyume.Action;
 using Nekoyume.Extensions;
 using Nekoyume.Model.State;
+using Nekoyume.ValidatorDelegation;
 
 namespace Nekoyume.Module
 {
@@ -233,7 +234,7 @@ namespace Nekoyume.Module
                 newOperator = new Address(list[3]);
                 return true;
             }
-            catch (Exception)
+            catch (Exception e) when (!RotationExceptionFilter.IsFatal(e))
             {
                 return false;
             }

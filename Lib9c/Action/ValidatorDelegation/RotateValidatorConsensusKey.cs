@@ -217,7 +217,7 @@ namespace Nekoyume.Action.ValidatorDelegation
             {
                 return read();
             }
-            catch (Exception e) when (!IsFatal(e))
+            catch (Exception e) when (!RotationExceptionFilter.IsFatal(e))
             {
                 return default;
             }
@@ -233,19 +233,10 @@ namespace Nekoyume.Action.ValidatorDelegation
             {
                 return update(world);
             }
-            catch (Exception e) when (!IsFatal(e))
+            catch (Exception e) when (!RotationExceptionFilter.IsFatal(e))
             {
                 return world;
             }
         }
-
-        /// <summary>
-        /// The exception that is rethrown instead of skipping a side job.  Libplanet's
-        /// ActionEvaluator rethrows only <see cref="OutOfMemoryException"/> as it is and treats
-        /// every other exception as a failure of the action, so this does the same: an
-        /// out-of-memory error stops the evaluation, and any other exception only skips the
-        /// side job (the rotation itself has been written before).
-        /// </summary>
-        private static bool IsFatal(Exception e) => e is OutOfMemoryException;
     }
 }
