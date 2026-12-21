@@ -3,6 +3,7 @@ namespace Lib9c.Tests.Action.ValidatorDelegation;
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
@@ -10,6 +11,7 @@ using Bencodex.Types;
 using Libplanet.Action.State;
 using Libplanet.Crypto;
 using Libplanet.Types.Assets;
+using Libplanet.Types.Blocks;
 using Libplanet.Types.Consensus;
 using Nekoyume;
 using Nekoyume.Action;
@@ -180,6 +182,7 @@ public class Round8AttackRegressionTest : ValidatorDelegationTestBase
     [Theory]
     [InlineData(true, "old")]
     [InlineData(true, "attacker")]
+    [InlineData(true, "attackerCommittedByOld")]
     [InlineData(false, "old")]
     public void Q2_AdminSeizedBeforeS_ValidatorSetOperate_InSF(bool removeMigrationHeight, string proposerOfF)
     {
@@ -232,11 +235,20 @@ public class Round8AttackRegressionTest : ValidatorDelegationTestBase
         _out.WriteLine($"Q2 {steps}set in [S,F): {Describe(set)}");
 
         var miner = proposerOfF == "old" ? Operator : attacker.Address;
+
+        // A block mined by the attacker is valid if the old key commits it (BlockChain.Append
+        // checks the commit's power, not the proposer), and then its last commit is the old
+        // key's.
+        var lastCommit = proposerOfF == "attackerCommittedByOld" ? CommitBy(_oldKey, activation - 1) : null;
         for (var index = activation; index <= activation + 2; index++)
         {
-            world = RotatePatch(world, index, miner);
-            world = RotateConsensus(world, index, miner);
-            world = UpdateValidators(world, index, miner);
+            world = RotatePatch(world, index, miner, lastCommit);
+            world = RotateConsensus(world, index, miner, lastCommit);
+            world = UpdateValidators(world, index, miner, lastCommit);
+            if (lastCommit is { })
+            {
+                lastCommit = CommitBy(_newKey, index);
+            }
         }
 
         set = world.GetValidatorSet();
@@ -246,16 +258,19 @@ public class Round8AttackRegressionTest : ValidatorDelegationTestBase
         Assert.DoesNotContain("ValidatorSetOperate OK", steps);
         Assert.DoesNotContain("migration height removed", steps);
         Assert.False(set.ContainsPublicKey(attacker.PublicKey));
-        if (proposerOfF == "old")
+        if (proposerOfF != "attacker")
         {
             Assert.Equal(_newKey.PublicKey, Assert.Single(set.Validators).PublicKey);
             Assert.Equal(_newOperator, world.GetPatchOperator());
         }
         else
         {
-            // The attacker is never in the set, so it cannot propose a valid block; this only
-            // shows that a block with its miner applies nothing (the set stays the old key
-            // until the old key proposes).
+            // The miner alone is not the chain: a block mined by the attacker is valid when the
+            // old key commits it, and such a block carries the old key's last commit, which
+            // applies the rotation ("attackerCommittedByOld", and the chain test
+            // SpoofedMiner_CommittedByOldKey_StillRotatesAtF).  This context has neither a
+            // matching miner nor a last commit (no such block exists after the first one), so
+            // nothing is applied.
             Assert.Equal(_oldKey.PublicKey, Assert.Single(set.Validators).PublicKey);
         }
     }
@@ -463,23 +478,42 @@ public class Round8AttackRegressionTest : ValidatorDelegationTestBase
     private static string DescribeList(IWorld world)
         => string.Join(", ", new ValidatorRepository(world, new ActionContext()).GetValidatorList().Validators.Select(v => $"{v.OperatorAddress}:{v.Power}"));
 
-    private static IWorld RotatePatch(IWorld world, long blockIndex, Address miner)
+    private static IWorld RotatePatch(
+        IWorld world, long blockIndex, Address miner, BlockCommit? lastCommit = null)
         => new RotatePatchOperator().Execute(new ActionContext
         {
             PreviousState = world,
             BlockIndex = blockIndex,
             Miner = miner,
+            LastCommit = lastCommit,
             IsPolicyAction = true,
         });
 
-    private static IWorld RotateConsensus(IWorld world, long blockIndex, Address miner)
+    private static IWorld RotateConsensus(
+        IWorld world, long blockIndex, Address miner, BlockCommit? lastCommit = null)
         => new RotateValidatorConsensusKey().Execute(new ActionContext
         {
             PreviousState = world,
             BlockIndex = blockIndex,
             Miner = miner,
+            LastCommit = lastCommit,
             IsPolicyAction = true,
         });
+
+    // A commit of the block at blockIndex signed by the key alone.
+    private static BlockCommit CommitBy(PrivateKey key, long blockIndex)
+    {
+        var hash = new BlockHash(new byte[BlockHash.Size]);
+        var vote = new VoteMetadata(
+            blockIndex,
+            0,
+            hash,
+            DateTimeOffset.UtcNow,
+            key.PublicKey,
+            BigInteger.One,
+            VoteFlag.PreCommit).Sign(key);
+        return new BlockCommit(blockIndex, 0, hash, ImmutableArray.Create(vote));
+    }
 
     private static IWorld Run(ActionBase action, IWorld world, long blockIndex, Address signer)
         => action.Execute(new ActionContext
@@ -490,7 +524,8 @@ public class Round8AttackRegressionTest : ValidatorDelegationTestBase
         });
 
     // A policy action that throws is reverted alone (the block goes on with the previous state).
-    private IWorld UpdateValidators(IWorld world, long blockIndex, Address miner)
+    private IWorld UpdateValidators(
+        IWorld world, long blockIndex, Address miner, BlockCommit? lastCommit = null)
     {
         try
         {
@@ -499,6 +534,7 @@ public class Round8AttackRegressionTest : ValidatorDelegationTestBase
                 PreviousState = world,
                 BlockIndex = blockIndex,
                 Miner = miner,
+                LastCommit = lastCommit,
                 IsPolicyAction = true,
             });
         }

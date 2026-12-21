@@ -7,6 +7,8 @@ using System.Threading;
 using Bencodex.Types;
 using Libplanet.Action.State;
 using Libplanet.Crypto;
+using Libplanet.Types.Blocks;
+using Libplanet.Types.Consensus;
 
 namespace Nekoyume.ValidatorDelegation
 {
@@ -32,10 +34,11 @@ namespace Nekoyume.ValidatorDelegation
     /// so the validator set for the block <c>F + 1</c> already contains the new key.
     /// </para>
     /// <para>
-    /// An entry only takes effect in a block mined by its old or new consensus address
-    /// (<see cref="IsMinerOfEntry"/>), so an entry of another planet does nothing.  Within the
-    /// window the final state is written over whatever the state has, in every block whose
-    /// miner matches: a leaked key that can write state before the rotation must not be able
+    /// An entry only takes effect in a block of its chain (<see cref="IsBlockOfEntry"/>): a
+    /// block mined by its old or new consensus address, or whose last commit is signed by its
+    /// old or new consensus key, so an entry of another planet does nothing.  Within the
+    /// window the final state is written over whatever the state has, in every block of the
+    /// chain: a leaked key that can write state before the rotation must not be able
     /// to make it skip or fail.
     /// </para>
     /// <para>
@@ -131,16 +134,58 @@ namespace Nekoyume.ValidatorDelegation
                 && blockIndex - entry.ActivationHeight <= ActivationWindow;
 
         /// <summary>
-        /// Returns <see langword="true"/> if a block mined by <paramref name="miner"/> belongs
-        /// to the chain of <paramref name="entry"/>: the miner is the entry's old consensus
-        /// address (the proposer up to the rotation) or new one (after it).  It reads the block
-        /// header only, which a leaked state-writing key cannot forge.
+        /// Returns <see langword="true"/> if <paramref name="miner"/> is the entry's old
+        /// consensus address (the proposer up to the rotation) or new one (after it).
+        /// <para>
+        /// The miner alone does not tell the chain of a block: <c>BlockChain.Append</c> checks
+        /// the voting power of a block's commit but not whether its proposer is in the validator
+        /// set, so the old key can commit a block whose miner is any key.  Use
+        /// <see cref="IsBlockOfEntry"/>, which also reads the block's last commit.
+        /// </para>
         /// </summary>
         /// <param name="entry">The rotation entry.</param>
         /// <param name="miner">The miner of the block.</param>
-        /// <returns><see langword="true"/> if the block belongs to the entry's chain.</returns>
+        /// <returns><see langword="true"/> if the miner is a consensus address of the entry.
+        /// </returns>
         public static bool IsMinerOfEntry(Entry entry, Address miner)
             => miner.Equals(entry.OldPublicKey.Address) || miner.Equals(entry.NewConsensusAddress);
+
+        /// <summary>
+        /// Returns <see langword="true"/> if a block belongs to the chain of
+        /// <paramref name="entry"/>: its miner is the entry's old or new consensus address
+        /// (<see cref="IsMinerOfEntry"/>), or one of the signers of its last commit
+        /// (<see cref="GetLastCommitSigners"/>) is the entry's old or new public key.
+        /// <para>
+        /// The last commit is what identifies the chain against a leaked old key: libplanet
+        /// verifies a block's last commit against the validator set of the previous block, so
+        /// on a chain whose set is the entry's key, every block after the first carries a last
+        /// commit signed by that key whoever its miner is.  Neither a state-writing key nor a
+        /// proposer outside the set can forge it.
+        /// </para>
+        /// </summary>
+        /// <param name="entry">The rotation entry.</param>
+        /// <param name="miner">The miner of the block.</param>
+        /// <param name="lastCommit">The last commit of the block, if any.</param>
+        /// <returns><see langword="true"/> if the block belongs to the entry's chain.</returns>
+        public static bool IsBlockOfEntry(Entry entry, Address miner, BlockCommit? lastCommit)
+            => IsMinerOfEntry(entry, miner)
+                || GetLastCommitSigners(lastCommit).Any(key =>
+                    key.Equals(entry.OldPublicKey) || key.Equals(entry.NewPublicKey));
+
+        /// <summary>
+        /// The consensus public keys that signed <paramref name="lastCommit"/>: the validators
+        /// of its pre-commit votes.  A vote of another flag (a validator that did not answer)
+        /// is not a signature.  Empty if there is no last commit (the genesis block and the
+        /// block after it, or a PoW block).
+        /// </summary>
+        /// <param name="lastCommit">The last commit of a block, if any.</param>
+        /// <returns>The signers' consensus public keys.</returns>
+        public static IEnumerable<PublicKey> GetLastCommitSigners(BlockCommit? lastCommit)
+            => lastCommit is null
+                ? Enumerable.Empty<PublicKey>()
+                : lastCommit.Votes
+                    .Where(vote => vote.Flag == VoteFlag.PreCommit)
+                    .Select(vote => vote.ValidatorPublicKey);
 
         /// <summary>
         /// Returns <see langword="true"/> if the hard fork's validator rules are in effect on
@@ -160,8 +205,9 @@ namespace Nekoyume.ValidatorDelegation
         /// <paramref name="blockIndex"/> (written by <c>UpdateValidators</c> at its end), or
         /// <see langword="null"/> not to filter.
         /// <list type="bullet">
-        /// <item><description>With the table: for each operator whose entries include the block's
-        /// miner (this chain), the old key of its first entry before that entry's height, and
+        /// <item><description>With the table: for each operator with an entry of this chain
+        /// (<see cref="IsBlockOfEntry"/>: the block's miner or a signer of its last commit),
+        /// the old key of its first entry before that entry's height, and
         /// the new key of its latest entry from that height.</description></item>
         /// <item><description>Without the table (a later release): the new key of the summary's
         /// single element written by the rotation, if any.</description></item>
@@ -171,10 +217,11 @@ namespace Nekoyume.ValidatorDelegation
         /// </summary>
         /// <param name="state">The state the block is evaluated on.</param>
         /// <param name="miner">The miner of the block.</param>
+        /// <param name="lastCommit">The last commit of the block, if any.</param>
         /// <param name="blockIndex">The block index.</param>
         /// <returns>The allowed keys, or <see langword="null"/>.</returns>
         public static ISet<PublicKey>? GetAllowedConsensusKeys(
-            IWorldState state, Address miner, long blockIndex)
+            IWorldState state, Address miner, BlockCommit? lastCommit, long blockIndex)
         {
             var entries = Entries;
             if (entries.Count == 0)
@@ -187,7 +234,7 @@ namespace Nekoyume.ValidatorDelegation
             }
 
             var operators = entries
-                .Where(e => IsMinerOfEntry(e, miner))
+                .Where(e => IsBlockOfEntry(e, miner, lastCommit))
                 .Select(e => e.Operator)
                 .ToHashSet();
             if (operators.Count == 0)
@@ -273,7 +320,7 @@ namespace Nekoyume.ValidatorDelegation
         /// The table is not validated in the type initializer on purpose: a type initialization
         /// failure would make every use of this class throw (the rotation action in every
         /// block, the staging of every transaction), turning a wrong table into a stopped node.
-        /// A wrong entry does nothing at worst (its miner never proposes), and the release
+        /// A wrong entry does nothing at worst (its keys never mine or sign), and the release
         /// checks (<c>ConsensusKeyRotationTableTest</c>, <c>dump-rotation-table.sh --expect</c>)
         /// are where a wrong table must be caught.
         /// </para>

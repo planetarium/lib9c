@@ -33,7 +33,7 @@ namespace Nekoyume.Action.ValidatorDelegation
             // migration height check (a leaked key could remove that height), and it never
             // throws: a key without a delegatee is simply left out.
             if (ConsensusKeyRotation.GetAllowedConsensusKeys(
-                    world, context.Miner, context.BlockIndex) is { } allowed)
+                    world, context.Miner, context.LastCommit, context.BlockIndex) is { } allowed)
             {
                 return ExecuteFiltered(world, context, allowed);
             }

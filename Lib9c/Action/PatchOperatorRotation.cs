@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Libplanet.Crypto;
+using Libplanet.Types.Blocks;
 
 namespace Nekoyume.Action
 {
@@ -22,17 +23,19 @@ namespace Nekoyume.Action
     /// An entry does not take effect by its height alone: the operator address is the same on
     /// every planet while the planets' heights differ, so a height would make the past blocks of
     /// another planet invalid.  The <see cref="RotatePatchOperator"/> policy action applies an
-    /// entry within its activation window only in a block whose miner is a consensus address of
-    /// <see cref="Entry.ChainValidator"/> (<see cref="IsMinerOfChain"/>).  The miner comes from
-    /// the block header, so the old operator cannot forge it, unlike any state it could write
-    /// before the rotation with <see cref="SetAddressState"/> or
-    /// <see cref="RemoveAddressState"/>.  The actions and the block policy read the record the
+    /// entry within its activation window only in a block of the chain of
+    /// <see cref="Entry.ChainValidator"/> (<see cref="IsBlockOfChain"/>): its miner, or a signer
+    /// of its last commit, is a consensus key of that validator.  These come from the block,
+    /// so the old operator cannot forge them, unlike any state it could write before the
+    /// rotation with <see cref="SetAddressState"/> or <see cref="RemoveAddressState"/>; and the
+    /// last commit is verified against the validator set by libplanet, so a leaked validator
+    /// key cannot avoid it by mining the block with another key.  The actions and the block policy read the record the
     /// rotation writes, so a rotation applies from the block that executes it (<c>F</c>), never
     /// retroactively.
     /// </para>
     /// <para>
     /// The action writes the admin state, the record and the revoked mark in every block of the
-    /// window whose miner matches, with the entry's height, without reading what is there.
+    /// window of the chain, with the entry's height, without reading what is there.
     /// With an empty table the actions read the record written at F (a later release keeps
     /// the new operator); with no record either, the operator is
     /// <see cref="PatchTableSheet.Operator"/> as before.  The state patch actions cannot write
@@ -114,15 +117,17 @@ namespace Nekoyume.Action
                 && blockIndex - entry.ActivationHeight <= ActivationWindow;
 
         /// <summary>
-        /// Returns <see langword="true"/> if a block mined by <paramref name="miner"/> belongs
-        /// to the chain of <paramref name="entry"/>: the miner is
+        /// Returns <see langword="true"/> if <paramref name="miner"/> is
         /// <see cref="Entry.ChainValidator"/>, or the old or the new consensus address of a
-        /// consensus key rotation entry of that operator.  It reads the static tables and the
-        /// block header only, nothing that can be written to the state.
+        /// consensus key rotation entry of that operator.  It reads the static tables only,
+        /// nothing that can be written to the state.  The miner alone does not tell the chain
+        /// of a block (a leaked validator key can commit a block mined by any key): block
+        /// execution uses <see cref="IsBlockOfChain"/>.
         /// </summary>
         /// <param name="entry">The rotation entry.</param>
         /// <param name="miner">The miner of the block (or of the tip, for staging).</param>
-        /// <returns><see langword="true"/> if the block belongs to the entry's chain.</returns>
+        /// <returns><see langword="true"/> if the miner is a consensus address of the entry's
+        /// chain.</returns>
         public static bool IsMinerOfChain(Entry entry, Address miner)
         {
             if (miner.Equals(entry.ChainValidator))
@@ -144,23 +149,42 @@ namespace Nekoyume.Action
         }
 
         /// <summary>
+        /// Returns <see langword="true"/> if a block belongs to the chain of
+        /// <paramref name="entry"/>: its miner is a consensus address of
+        /// <see cref="Entry.ChainValidator"/> (<see cref="IsMinerOfChain"/>), or a signer of its
+        /// last commit is (by the signer's consensus address).  The last commit is verified by
+        /// libplanet against the validator set, so neither a state-writing key nor a proposer
+        /// outside the set can forge it.
+        /// </summary>
+        /// <param name="entry">The rotation entry.</param>
+        /// <param name="miner">The miner of the block.</param>
+        /// <param name="lastCommit">The last commit of the block, if any.</param>
+        /// <returns><see langword="true"/> if the block belongs to the entry's chain.</returns>
+        public static bool IsBlockOfChain(Entry entry, Address miner, BlockCommit? lastCommit)
+            => IsMinerOfChain(entry, miner)
+                || Nekoyume.ValidatorDelegation.ConsensusKeyRotation
+                    .GetLastCommitSigners(lastCommit)
+                    .Any(key => IsMinerOfChain(entry, key.Address));
+
+        /// <summary>
         /// Returns <see langword="true"/> if <paramref name="signer"/> is the old operator of an
-        /// entry of this chain (by <paramref name="tipMiner"/>) whose activation height is
-        /// <paramref name="blockIndex"/> or lower.  <b>Not a block validity rule</b>: only for
-        /// staging and proposing.
+        /// entry of this chain (by the tip, <see cref="IsBlockOfChain"/>) whose activation height
+        /// is <paramref name="blockIndex"/> or lower.  <b>Not a block validity rule</b>: only
+        /// for staging and proposing.
         /// </summary>
         /// <param name="signer">The signer of the transaction.</param>
         /// <param name="blockIndex">The index of the block that would include the
         /// transaction.</param>
         /// <param name="tipMiner">The miner of the chain's tip.</param>
+        /// <param name="tipLastCommit">The last commit of the chain's tip, if any.</param>
         /// <returns><see langword="true"/> if the node should not stage or propose a transaction
         /// of the signer.</returns>
         public static bool IsScheduledRevokedSigner(
-            Address signer, long blockIndex, Address tipMiner)
+            Address signer, long blockIndex, Address tipMiner, BlockCommit? tipLastCommit)
             => Entries.Any(entry =>
                 blockIndex >= entry.ActivationHeight
                 && entry.OldOperator.Equals(signer)
-                && IsMinerOfChain(entry, tipMiner));
+                && IsBlockOfChain(entry, tipMiner, tipLastCommit));
 
         /// <summary>
         /// The table-only fallback of <see cref="IsScheduledRevokedSigner"/> when the state

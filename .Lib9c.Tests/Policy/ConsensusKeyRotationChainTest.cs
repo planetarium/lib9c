@@ -587,6 +587,88 @@ namespace Lib9c.Tests.Policy
             }
         }
 
+        [Fact]
+        public void SpoofedMiner_CommittedByOldKey_StillRotatesAtF()
+        {
+            // The twelfth review's attack: a block's proposer is not checked against the
+            // validator set by BlockChain.Append (only the commit's voting power is), so the
+            // old key can commit blocks F .. F + 5 whose miner is any key outside the table.
+            // The rotation must still apply at F: the block's last commit is signed by the old
+            // key, which libplanet verifies against the set, so it identifies this chain.
+            var spoof = new PrivateKey();
+            var newOperatorKey = new PrivateKey();
+            var admin = new PrivateKey().Address;
+            using var rotation = OverrideRotation();
+            using var operatorRotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
+            {
+                new PatchOperatorRotation.Entry(
+                    _oldKey.Address,
+                    PatchTableSheet.Operator,
+                    newOperatorKey.Address,
+                    admin,
+                    20_000_000L,
+                    Activation),
+            });
+            var genesis = MakeGenesisBlock(
+                new AdminState(new PrivateKey().Address, long.MaxValue), _oldKey);
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
+            var actionLoader = new NCActionLoader();
+
+            BlockCommit? lastCommit = null;
+            for (var i = 1L; i < Activation; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
+            }
+
+            // Block F: mined by a key that is in no table, committed by the old key alone.
+            var blockF = chain.ProposeBlock(spoof, lastCommit);
+            Assert.Equal(spoof.Address, blockF.Miner);
+            lastCommit = Commit(chain, blockF, _oldKey);
+
+            var state = chain.GetNextWorldState()!;
+            Assert.True(state.HasAnyValidatorKeyRotation());
+            Assert.Equal(_newKey.PublicKey, Assert.Single(state.GetValidatorSet().Validators).PublicKey);
+            Assert.Equal(newOperatorKey.Address, state.GetPatchOperator());
+            var adminState = new AdminState(
+                (Dictionary)new World(state).GetLegacyState(AdminState.Address)!);
+            Assert.Equal(admin, adminState.AdminAddress);
+            Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, PatchTableSheet.Operator));
+            Assert.IsType<TxPolicyViolationException>(BlockPolicySource.ValidateNextBlockTxRaw(
+                chain, actionLoader, MakeOperatorTransaction(chain, genesis)));
+
+            // Block F + 1 mined by the spoofed key again: the old key cannot commit it any
+            // more (it left the set at F), only the new key can.
+            var blockF1 = chain.ProposeBlock(spoof, lastCommit);
+            var oldKeyCommit = new BlockCommit(
+                blockF1.Index,
+                0,
+                blockF1.Hash,
+                ImmutableArray.Create(new VoteMetadata(
+                    blockF1.Index,
+                    0,
+                    blockF1.Hash,
+                    DateTimeOffset.UtcNow,
+                    _oldKey.PublicKey,
+                    10_000_000_000_000_000_000,
+                    VoteFlag.PreCommit).Sign(_oldKey)));
+            Assert.ThrowsAny<Exception>(() => chain.Append(blockF1, oldKeyCommit));
+            Assert.Equal(Activation, chain.Tip.Index);
+
+            // Blocks F + 1 .. F + 5 committed by the new key, still with the spoofed miner: the
+            // set stays the new key (the last commit is the new key's).
+            for (var i = 1; i <= 5; i++)
+            {
+                var block = chain.ProposeBlock(spoof, lastCommit);
+                lastCommit = Commit(chain, block, _newKey);
+                Assert.Equal(
+                    _newKey.PublicKey,
+                    Assert.Single(chain.GetNextWorldState()!.GetValidatorSet().Validators).PublicKey);
+            }
+
+            Assert.Equal(newOperatorKey.Address, chain.GetNextWorldState()!.GetPatchOperator());
+        }
+
         private static void StagePatch(
             BlockChain chain, Block genesis, PrivateKey signer, string tableName, string csv)
         {

@@ -10,8 +10,9 @@ namespace Nekoyume.Action
     /// A begin-block policy action that executes the patch operator rotations of
     /// <see cref="PatchOperatorRotation.Entries"/>.
     /// <para>
-    /// An entry is applied in every block within its activation window whose miner belongs to
-    /// the entry's chain (<see cref="PatchOperatorRotation.IsMinerOfChain"/>).  It writes the
+    /// An entry is applied in every block within its activation window that belongs to the
+    /// entry's chain (<see cref="PatchOperatorRotation.IsBlockOfChain"/>: the miner or a signer
+    /// of the last commit).  It writes the
     /// admin state, the record and the revoked mark over whatever is there, with the entry's
     /// height, so a repeated run writes the same values.  The old operator key may be leaked and could
     /// write any state before the rotation, so the rotation depends on nothing it could write:
@@ -55,12 +56,13 @@ namespace Nekoyume.Action
             foreach (var entry in entries)
             {
                 if (!PatchOperatorRotation.IsInActivationWindow(entry, context.BlockIndex)
-                    || !PatchOperatorRotation.IsMinerOfChain(entry, context.Miner))
+                    || !PatchOperatorRotation.IsBlockOfChain(
+                        entry, context.Miner, context.LastCommit))
                 {
                     continue;
                 }
 
-                // Written in every block of the window whose miner matches, with the entry's
+                // Written in every block of the window of the chain, with the entry's
                 // height, so a repeated run writes the same values; nothing is read to decide.
                 world = world.ApplyPatchOperatorRotation(entry, entry.ActivationHeight);
             }

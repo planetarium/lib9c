@@ -31,8 +31,11 @@ namespace Nekoyume.Action.ValidatorDelegation
     /// final state over whatever is there, and it never throws.
     /// <list type="bullet">
     /// <item><description>It runs in every block of
-    /// [<c>ActivationHeight</c>, <c>ActivationHeight + ActivationWindow</c>] whose miner is the
-    /// entry's old or new consensus address (the block header, not the state), and every run
+    /// [<c>ActivationHeight</c>, <c>ActivationHeight + ActivationWindow</c>] of the entry's
+    /// chain: the miner is the entry's old or new consensus address, or the block's last commit
+    /// is signed by its old or new key (<see cref="ConsensusKeyRotation.IsBlockOfEntry"/>; the
+    /// block, not the state, and the leaked key cannot avoid it by mining with another key),
+    /// and every run
     /// writes the same values (heights are the entry's activation height), so running again in
     /// a later block of the window changes nothing.</description></item>
     /// <item><description>It overwrites: the record, the alias, the summary (this entry only),
@@ -81,7 +84,8 @@ namespace Nekoyume.Action.ValidatorDelegation
             foreach (var entry in entries)
             {
                 if (ConsensusKeyRotation.IsInActivationWindow(entry, context.BlockIndex)
-                    && ConsensusKeyRotation.IsMinerOfEntry(entry, context.Miner))
+                    && ConsensusKeyRotation.IsBlockOfEntry(
+                        entry, context.Miner, context.LastCommit))
                 {
                     world = Rotate(world, context, entry);
                 }
