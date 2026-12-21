@@ -1,0 +1,142 @@
+#nullable enable
+using Libplanet.Action.State;
+using Libplanet.Blockchain;
+using Libplanet.Crypto;
+using Nekoyume.Module.ValidatorDelegation;
+using Nekoyume.ValidatorDelegation;
+
+namespace Nekoyume.Blockchain.Policy
+{
+    /// <summary>
+    /// The transaction rules of the validator consensus key rotation hard fork.
+    /// </summary>
+    public static class ConsensusKeyRotationPolicy
+    {
+        /// <summary>
+        /// Returns <see langword="true"/> if a transaction signed by <paramref name="signer"/>
+        /// is invalid in the next block of <paramref name="blockChain"/> (the block at
+        /// <c>Tip.Index + 1</c>), i.e. the state that the next block is evaluated on already
+        /// has a revoked rotation record of the signer.
+        /// <para>
+        /// This is a block validity rule (<see cref="BlockPolicySource"/>), so it must give the
+        /// same answer on every node, including a node that re-validates old blocks:
+        /// <list type="bullet">
+        /// <item><description>It reads the state after the tip
+        /// (<see cref="BlockChain.GetNextWorldState"/>), which is the state the next block is
+        /// evaluated on (and, since the Sloth protocol, the state root hash in the next block's
+        /// header).  It is determined by the blocks up to the tip only.  Libplanet sets it at
+        /// the end of every <c>Append</c> and in the <see cref="BlockChain"/> constructor, and
+        /// both <c>Append</c> and the consensus validation (<c>Context.IsValid</c>) hold the
+        /// chain's upgradeable read lock, so it is always there when a block is validated.
+        /// A node that does not have it cannot validate the next block anyway
+        /// (<c>ValidateBlockStateRootHash</c> needs it).</description></item>
+        /// <item><description>It depends on the rotation record only, never on the static
+        /// table (<see cref="ConsensusKeyRotation.Entries"/>).  The record is written by the
+        /// rotation action when the rotation is actually applied (block <c>F</c>), so the
+        /// operator's transactions are invalid from the block <c>F + 1</c> and valid in every
+        /// block up to <c>F</c>, whatever table or image the validating node has.  A rotation
+        /// that is applied late (e.g. the plugin range starts after <c>F</c>) does not
+        /// retroactively invalidate the blocks before it, and an image whose table lacks the
+        /// entry (e.g. a later regular release) still rejects the operator.</description></item>
+        /// </list>
+        /// </para>
+        /// <para>
+        /// The activation block <c>F</c> itself may include a transaction of the operator.  It
+        /// is executed after the rotation (the rotation is the first begin-block action), so the
+        /// validator operator actions throw and the NCG, Mead and guild gold of the operator
+        /// have already been moved.  <see cref="ShouldNotStage"/> keeps the proposer from
+        /// including it.
+        /// </para>
+        /// </summary>
+        /// <param name="blockChain">The chain.</param>
+        /// <param name="signer">The signer of the transaction.</param>
+        /// <returns><see langword="true"/> if the signer is a revoked validator operator.
+        /// </returns>
+        public static bool IsRevokedSigner(BlockChain blockChain, Address signer)
+            => GetStateForNextBlock(blockChain) is { } state
+                && state.IsRevokedValidatorOperator(signer);
+
+        /// <summary>
+        /// Returns <see langword="true"/> if a node should not stage or propose a transaction
+        /// signed by <paramref name="signer"/>: either it is invalid
+        /// (<see cref="IsRevokedSigner"/>) or the static table schedules the revocation of the
+        /// signer at the next block or earlier
+        /// (<see cref="ConsensusKeyRotation.IsScheduledRevokedSigner"/>).
+        /// <para>
+        /// This is a local rule (staging and proposing), not a block validity rule, so it may
+        /// use the static table: it only keeps this node from proposing the operator's
+        /// transaction in the activation block.
+        /// </para>
+        /// </summary>
+        /// <param name="blockChain">The chain.</param>
+        /// <param name="signer">The signer of the transaction.</param>
+        /// <returns><see langword="true"/> if the transaction should not be staged or proposed.
+        /// </returns>
+        public static bool ShouldNotStage(BlockChain blockChain, Address signer)
+            => ShouldNotStage(blockChain, signer, new NextStateCache(blockChain));
+
+        /// <inheritdoc cref="ShouldNotStage(BlockChain, Address)"/>
+        /// <param name="blockChain">The chain.</param>
+        /// <param name="signer">The signer of the transaction.</param>
+        /// <param name="cache">The state of the next block, read at most once for many
+        /// signers.</param>
+        internal static bool ShouldNotStage(
+            BlockChain blockChain, Address signer, NextStateCache cache)
+        {
+            if (blockChain.Count == 0 || cache.State is not { } state)
+            {
+                return false;
+            }
+
+            long nextIndex = blockChain.Tip.Index + 1;
+            return state.IsRevokedValidatorOperator(signer)
+                || ConsensusKeyRotation.IsScheduledRevokedSigner(signer, nextIndex, () => state);
+        }
+
+        /// <summary>
+        /// Gets the state the next block is evaluated on.  It falls back to the tip's state only
+        /// when the next state is not set, which can only be seen by the callers that do not hold
+        /// the chain's lock (staging, transaction fetching), never by block validation.  The
+        /// rotation record is never removed once written, so the fallback (an older state) can
+        /// only reject less, and the block validation stays the authority.
+        /// </summary>
+        private static IWorldState? GetStateForNextBlock(BlockChain blockChain)
+        {
+            if (blockChain.Count == 0)
+            {
+                return null;
+            }
+
+            return blockChain.GetNextWorldState() ?? blockChain.GetWorldState();
+        }
+
+        /// <summary>
+        /// Reads the state the next block is evaluated on once, on first use.
+        /// </summary>
+        internal sealed class NextStateCache
+        {
+            private readonly BlockChain _blockChain;
+            private bool _read;
+            private IWorldState? _state;
+
+            public NextStateCache(BlockChain blockChain)
+            {
+                _blockChain = blockChain;
+            }
+
+            public IWorldState? State
+            {
+                get
+                {
+                    if (!_read)
+                    {
+                        _state = GetStateForNextBlock(_blockChain);
+                        _read = true;
+                    }
+
+                    return _state;
+                }
+            }
+        }
+    }
+}

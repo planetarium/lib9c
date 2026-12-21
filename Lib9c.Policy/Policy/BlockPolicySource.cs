@@ -12,7 +12,6 @@ using Libplanet.Types.Tx;
 using Nekoyume.Action;
 using Nekoyume.Action.Loader;
 using Nekoyume.Action.ValidatorDelegation;
-using Nekoyume.ValidatorDelegation;
 
 #if UNITY_EDITOR || UNITY_STANDALONE
 using UniRx;
@@ -187,12 +186,13 @@ namespace Nekoyume.Blockchain.Policy
                     $"{transaction.Actions?.Count}",
                     transaction.Id);
             }
-            else if (ConsensusKeyRotation.IsRevokedSigner(
-                transaction.Signer, index, () => blockChain.GetWorldState()))
+            else if (ConsensusKeyRotationPolicy.IsRevokedSigner(blockChain, transaction.Signer))
             {
                 // The operator address of a validator whose consensus key has been rotated
-                // cannot sign transactions after the activation block.  Gated by the height so
-                // that the blocks before the rotation are still valid.
+                // cannot sign transactions from the block after the rotation.  Decided by the
+                // rotation record in the state the block is evaluated on, not by the static
+                // table, so that no block made before the rotation becomes invalid (see
+                // ConsensusKeyRotationPolicy.IsRevokedSigner).
                 return new TxPolicyViolationException(
                     $"Transaction {transaction.Id} is signed by a revoked validator operator " +
                     $"{transaction.Signer}.",

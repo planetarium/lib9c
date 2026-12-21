@@ -69,7 +69,8 @@ namespace Lib9c.Tests.Policy
             // A transaction of the operator is still valid in the block F - 1.
             var operatorTx = MakeOperatorTransaction(chain, genesis);
             Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
-            Assert.True(new NCStagePolicy(TimeSpan.FromHours(1), 100).Stage(chain, operatorTx));
+            var earlyStagePolicy = new NCStagePolicy(TimeSpan.FromHours(1), 100);
+            Assert.True(earlyStagePolicy.Stage(chain, operatorTx));
 
             // Block F - 1.
             lastCommit = AppendBlock(chain, lastCommit, _oldKey);
@@ -79,17 +80,20 @@ namespace Lib9c.Tests.Policy
                 _oldKey.PublicKey,
                 Assert.Single(beforeActivation.GetValidatorSet().Validators).PublicKey);
 
-            // From the block F, the operator's transactions are rejected and not staged.
-            Assert.IsType<TxPolicyViolationException>(
-                BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
+            // The block F: the rotation is not applied yet in the state the block is evaluated
+            // on, so the operator's transaction is still valid there (a block validity rule
+            // must not depend on the static table) ...
+            Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
+
+            // ... but this node neither stages nor proposes it (a local rule from the table),
+            // even if it was staged before.
             var otherTx = Transaction.Create(
                 0, new PrivateKey(), genesis.Hash, Array.Empty<IValue>());
             var ncStagePolicy = new NCStagePolicy(TimeSpan.FromHours(1), 100);
             Assert.False(ncStagePolicy.Stage(chain, operatorTx));
             Assert.True(ncStagePolicy.Stage(chain, otherTx));
-
-            // Even if staged, the proposer ignores it.
-            chain.StageTransaction(operatorTx);
+            Assert.DoesNotContain(earlyStagePolicy.Iterate(chain), tx => tx.Id.Equals(operatorTx.Id));
+            Assert.False(chain.StageTransaction(operatorTx));
 
             // Block F: still proposed and committed by the old key; it executes the rotation.
             var blockF = chain.ProposeBlock(_oldKey, lastCommit);
@@ -97,6 +101,12 @@ namespace Lib9c.Tests.Policy
             lastCommit = Commit(chain, blockF, _oldKey);
             var afterActivation = chain.GetNextWorldState()!;
             Assert.True(afterActivation.HasAnyValidatorKeyRotation());
+
+            // From the block F + 1 the rotation record is in the state, so the operator's
+            // transaction is invalid.
+            Assert.IsType<TxPolicyViolationException>(
+                BlockPolicySource.ValidateNextBlockTxRaw(chain, actionLoader, operatorTx));
+            Assert.False(ncStagePolicy.Stage(chain, operatorTx));
             var validator = Assert.Single(afterActivation.GetValidatorSet().Validators);
             Assert.Equal(new Validator(_newKey.PublicKey, power), validator);
             var rotatedDelegatee = new ValidatorRepository(
@@ -136,7 +146,7 @@ namespace Lib9c.Tests.Policy
             var genesis = MakeGenesisBlock(_oldKey);
 
             // The first node builds blocks 1 .. F + 3, with the operator trying to sign a
-            // transaction for the blocks F and F + 1.
+            // transaction from the block F.  The node does not stage it.
             var blocks = new List<Block>();
             var commits = new List<BlockCommit>();
             Transaction operatorTx;
@@ -150,7 +160,7 @@ namespace Lib9c.Tests.Policy
                 {
                     if (i == Activation)
                     {
-                        chain.StageTransaction(operatorTx);
+                        Assert.False(chain.StageTransaction(operatorTx));
                     }
 
                     var proposer = i <= Activation ? _oldKey : _newKey;
@@ -164,18 +174,17 @@ namespace Lib9c.Tests.Policy
                 firstTipState = chain.GetNextWorldState()!.Trie.Hash;
             }
 
-            // The second node syncs the same blocks.  Blocks F and F + 1 that include the
-            // operator's transaction are rejected.
+            // The second node syncs the same blocks.  The blocks F + 1 and F + 2 that include
+            // the operator's transaction are rejected.
             using var second = new TestChain(genesis);
             var syncing = second.Chain;
             for (var i = 0; i < blocks.Count; i++)
             {
                 var index = blocks[i].Index;
-                if (index == Activation || index == Activation + 1)
+                if (index == Activation + 1 || index == Activation + 2)
                 {
-                    var signer = index == Activation ? _oldKey : _newKey;
-                    var forged = Forge(blocks[i], signer, operatorTx);
-                    var forgedCommit = MakeCommit(syncing, forged, signer);
+                    var forged = Forge(blocks[i], _newKey, operatorTx);
+                    var forgedCommit = MakeCommit(syncing, forged, _newKey);
                     Assert.ThrowsAny<InvalidTxException>(() => syncing.Append(forged, forgedCommit));
                     Assert.Equal(index, syncing.Count);
                 }
@@ -190,6 +199,75 @@ namespace Lib9c.Tests.Policy
             Assert.Equal(
                 _newKey.PublicKey,
                 Assert.Single(syncedState.GetValidatorSet().Validators).PublicKey);
+        }
+
+        [Fact]
+        public void OperatorTxInActivationBlock_IsValid()
+        {
+            // A proposer without the local staging rule (e.g. an old image) put a transaction of
+            // the operator in the block F.  The block was valid when it was made (the rotation
+            // record is written by the block itself), so a node with the new policy accepts it,
+            // and the transaction is executed after the rotation.
+            using var rotation = OverrideRotation();
+            var genesis = MakeGenesisBlock(_oldKey);
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
+            BlockCommit? lastCommit = null;
+            for (var i = 1L; i < Activation; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
+            }
+
+            var operatorTx = MakeOperatorTransaction(chain, genesis);
+            var honest = chain.ProposeBlock(_oldKey, lastCommit);
+            var blockF = Forge(honest, _oldKey, operatorTx);
+            lastCommit = Commit(chain, blockF, _oldKey);
+            Assert.Contains(blockF.Transactions, tx => tx.Id.Equals(operatorTx.Id));
+
+            var state = chain.GetNextWorldState()!;
+            Assert.True(state.HasAnyValidatorKeyRotation());
+            Assert.Equal(Currencies.Mead * 0, state.GetBalance(_oldKey.Address, Currencies.Mead));
+
+            // The next one of the operator is invalid from the block F + 1.
+            var nextTx = MakeOperatorTransaction(chain, genesis);
+            Assert.IsType<TxPolicyViolationException>(
+                BlockPolicySource.ValidateNextBlockTxRaw(chain, new NCActionLoader(), nextTx));
+            var honestNext = chain.ProposeBlock(_newKey, lastCommit);
+            var forgedNext = Forge(honestNext, _newKey, nextTx);
+            Assert.ThrowsAny<InvalidTxException>(
+                () => chain.Append(forgedNext, MakeCommit(chain, forgedNext, _newKey)));
+            Commit(chain, honestNext, _newKey);
+        }
+
+        [Fact]
+        public void RotationRecord_RejectsOperatorWithoutTable()
+        {
+            // A node whose table lacks the entry (e.g. a later release built without it) still
+            // rejects the operator: the rule reads the rotation record in the state only.
+            var genesis = MakeGenesisBlock(_oldKey);
+            using var testChain = new TestChain(genesis);
+            var chain = testChain.Chain;
+            BlockCommit? lastCommit = null;
+            using (OverrideRotation())
+            {
+                for (var i = 1L; i <= Activation; i++)
+                {
+                    lastCommit = AppendBlock(chain, lastCommit, _oldKey);
+                }
+            }
+
+            using var emptyTable = ConsensusKeyRotation.OverrideEntriesForTesting(
+                Array.Empty<ConsensusKeyRotation.Entry>());
+            Assert.Empty(ConsensusKeyRotation.Entries);
+            var operatorTx = MakeOperatorTransaction(chain, genesis);
+            Assert.IsType<TxPolicyViolationException>(
+                BlockPolicySource.ValidateNextBlockTxRaw(chain, new NCActionLoader(), operatorTx));
+            Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
+            Assert.False(new NCStagePolicy(TimeSpan.FromHours(1), 100).Stage(chain, operatorTx));
+
+            // The chain goes on with the new key.
+            lastCommit = AppendBlock(chain, lastCommit, _newKey);
+            Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
         }
 
         [Fact]
@@ -226,6 +304,17 @@ namespace Lib9c.Tests.Policy
             Assert.Equal(Currencies.Mead * 0, state.GetBalance(_recipient, Currencies.Mead));
             Assert.True(operatorMeadAtF!.Value.Sign > 0);
             Assert.True(state.GetBalance(_oldKey.Address, Currencies.Mead) > operatorMeadAtF.Value);
+
+            // The rotation has not been applied, so the operator's transaction is still valid
+            // after F (no retroactive rejection), although this node does not stage it.
+            var operatorTx = MakeOperatorTransaction(chain, genesis);
+            Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(
+                chain, new NCActionLoader(), operatorTx));
+            Assert.False(new NCStagePolicy(TimeSpan.FromHours(1), 100).Stage(chain, operatorTx));
+            var honest = chain.ProposeBlock(_oldKey, lastCommit);
+            var forged = Forge(honest, _oldKey, operatorTx);
+            chain.Append(forged, MakeCommit(chain, forged, _oldKey, _newKey));
+            Assert.Equal(forged.Hash, chain.Tip.Hash);
         }
 
         [Fact]
@@ -379,7 +468,7 @@ namespace Lib9c.Tests.Policy
                 var policy = new BlockPolicySource().GetPolicy(null!, null!, null!, null!);
                 Chain = BlockChain.Create(
                     policy,
-                    new VolatileStagePolicy(),
+                    new NCStagePolicy(TimeSpan.FromHours(1), 100),
                     _store,
                     _stateStore,
                     genesis,

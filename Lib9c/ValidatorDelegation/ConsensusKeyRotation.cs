@@ -96,28 +96,30 @@ namespace Nekoyume.ValidatorDelegation
                 && blockIndex - entry.ActivationHeight <= ActivationWindow;
 
         /// <summary>
-        /// Returns <see langword="true"/> if a transaction signed by <paramref name="signer"/>
-        /// must be rejected from a block at <paramref name="blockIndex"/>, i.e. the signer is
-        /// the operator address of a rotated validator of this chain and the block is the
-        /// activation block or later.  The activation block itself is included so that the
-        /// operator cannot act in the block that executes the rotation.
+        /// Returns <see langword="true"/> if <paramref name="signer"/> is the operator of an
+        /// entry whose activation height is <paramref name="blockIndex"/> or lower, and the
+        /// operator is a validator of this chain (its delegatee in
+        /// <paramref name="state"/> has the old or the new public key of the entry).
         /// <para>
-        /// The table holds entries of several planets whose heights differ, so an entry only
-        /// applies to the chain where <paramref name="tipState"/> has a validator delegatee
-        /// at the operator address with the old or the new public key.  Otherwise a past block
-        /// of another planet that is higher than the activation height would become invalid.
+        /// <b>This is not a block validity rule.</b>  It only decides what a node stages and
+        /// proposes (<c>NCStagePolicy</c>), so that the proposer of the activation block itself
+        /// does not include a transaction of the operator.  Block validity uses the rotation
+        /// record in the state instead (see <c>ConsensusKeyRotationPolicy</c>), because the
+        /// static table does not tell whether the rotation has actually been applied: a node
+        /// with this table must not reject a block that was valid when it was made.
         /// </para>
         /// </summary>
         /// <param name="signer">The signer of the transaction.</param>
         /// <param name="blockIndex">The index of the block that would include the
         /// transaction.</param>
-        /// <param name="tipState">The state of the chain's tip.  It is read only when the
-        /// signer and the height match an entry.</param>
-        /// <returns><see langword="true"/> if the signer is revoked at the height.</returns>
-        public static bool IsRevokedSigner(
-            Address signer, long blockIndex, Func<IWorldState> tipState)
+        /// <param name="state">A recent state of the chain.  It is read only when the signer
+        /// and the height match an entry.</param>
+        /// <returns><see langword="true"/> if the node should not stage or propose a transaction
+        /// of the signer.</returns>
+        public static bool IsScheduledRevokedSigner(
+            Address signer, long blockIndex, Func<IWorldState> state)
         {
-            IWorldState? state = null;
+            IWorldState? worldState = null;
             foreach (var entry in Entries)
             {
                 if (blockIndex < entry.ActivationHeight || !entry.Operator.Equals(signer))
@@ -125,8 +127,8 @@ namespace Nekoyume.ValidatorDelegation
                     continue;
                 }
 
-                state ??= tipState();
-                if (IsValidatorOfThisChain(state, entry))
+                worldState ??= state();
+                if (IsValidatorOfThisChain(worldState, entry))
                 {
                     return true;
                 }
