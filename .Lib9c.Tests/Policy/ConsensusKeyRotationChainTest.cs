@@ -320,6 +320,9 @@ namespace Lib9c.Tests.Policy
         [Fact]
         public void EmptyTable_KeepsOldKey()
         {
+            // Independent of the built-in table of the branch.
+            using var empty = ConsensusKeyRotation.OverrideEntriesForTesting(
+                Array.Empty<ConsensusKeyRotation.Entry>());
             Assert.Empty(ConsensusKeyRotation.Entries);
             var genesis = MakeGenesisBlock(_oldKey);
             using var testChain = new TestChain(genesis);

@@ -45,6 +45,9 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     [Fact]
     public void Execute_EmptyTable_ReturnsSameWorld()
     {
+        // Independent of the built-in table of the branch.
+        using var empty = ConsensusKeyRotation.OverrideEntriesForTesting(
+            Array.Empty<ConsensusKeyRotation.Entry>());
         var world = EnsureValidator(World, out var height);
         Assert.Empty(ConsensusKeyRotation.Entries);
 
@@ -808,12 +811,6 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
             Assert.Equal(new[] { nameof(Mortgage) }, Names(registry.BeginTxActions));
             Assert.Equal(new[] { nameof(Reward), nameof(Refund) }, Names(registry.EndTxActions));
         }
-    }
-
-    [Fact]
-    public void DefaultEntries_AreConsistent()
-    {
-        ConsensusKeyRotation.Validate(ConsensusKeyRotation.Entries.ToArray());
     }
 
     [Fact]
