@@ -59,8 +59,11 @@ public class Round8AttackRegressionTest : ValidatorDelegationTestBase
     // its delegatee to the other planet's NEW public key (public in the plugin), hides it from
     // the list and the set, and forges the summary + alias of the other planet's entry.
     // F keeps the forged summary element (it is a projection of the table).  With the table the
-    // set filter (miner based) keeps it out; without the table (later release) the summary
-    // allows it.
+    // set filter keeps it out here, because the key is hidden from the set and the blocks'
+    // miner and last commit are this chain's (the filter matches an entry by the miner or the
+    // last commit's signers; a key of the other planet's entry left in the previous set would
+    // match it, which operation rules out before S); without the table (later release) the
+    // summary allows it.
     [Fact]
     public void Q1_OtherPlanetsElement_SurvivesF_AndEntersTheSetWithoutTheTable()
     {

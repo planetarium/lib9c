@@ -36,10 +36,16 @@ namespace Nekoyume.ValidatorDelegation
     /// <para>
     /// An entry only takes effect in a block of its chain (<see cref="IsBlockOfEntry"/>): a
     /// block mined by its old or new consensus address, or whose last commit is signed by its
-    /// old or new consensus key, so an entry of another planet does nothing.  Within the
-    /// window the final state is written over whatever the state has, in every block of the
-    /// chain: a leaked key that can write state before the rotation must not be able
-    /// to make it skip or fail.
+    /// old or new consensus key.  The rotation itself also needs the activation window, so an
+    /// entry of another planet (its height is millions of blocks away) never rotates here.
+    /// The validator set filter (<see cref="GetAllowedConsensusKeys"/>) has no window,
+    /// though: if the previous block's set has a key of another planet's entry (a set forged
+    /// before the protected range), that entry matches by the last commit and its key is
+    /// allowed too.  This is closed by operation, not by the code: before the plugin range
+    /// the set must be exactly this chain's old key, and right after it exactly the new key.
+    /// Within the window the final state is written over whatever the state has, in every
+    /// block of the chain: a leaked key that can write state before the rotation must not be
+    /// able to make it skip or fail.
     /// </para>
     /// <para>
     /// With an empty table and no rotation summary in the state, the rotation code paths
