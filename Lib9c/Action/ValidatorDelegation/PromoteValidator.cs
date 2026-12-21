@@ -63,10 +63,13 @@ namespace Nekoyume.Action.ValidatorDelegation
         public override IWorld Execute(IActionContext context)
         {
             // The consensus key rotation hard fork: no new validator while (and after) it is in
-            // effect.  The mainnet planets have one validator each, and the leaked patch
-            // operator key could otherwise mint guild gold and promote a validator that outweighs
-            // the rotated one.  With an empty table (any other build) nothing changes.
-            if (ConsensusKeyRotation.Entries.Count > 0)
+            // effect: with the table, or (a later release without the table) on a chain whose
+            // rotation summary is written.  The mainnet planets have one validator each, and the
+            // leaked patch operator key could otherwise mint guild gold and promote a validator
+            // that outweighs the rotated one.  This also refuses every legitimate promotion on
+            // such a chain until a later release changes it.  With neither, nothing changes.
+            if (ConsensusKeyRotation.Entries.Count > 0
+                || context.PreviousState.GetSummary().Count > 0)
             {
                 throw new InvalidOperationException(
                     "No validator can be promoted during the consensus key rotation hard fork.");

@@ -36,14 +36,16 @@ namespace Nekoyume.Blockchain.Policy
         /// chain's upgradeable read lock, so it is always there when a block is validated.
         /// A node that does not have it cannot validate the next block anyway
         /// (<c>ValidateBlockStateRootHash</c> needs it).</description></item>
-        /// <item><description>It depends on the rotation record only, never on the static
-        /// table (<see cref="ConsensusKeyRotation.Entries"/>).  The record is written by the
-        /// rotation action when the rotation is actually applied (block <c>F</c>), so the
-        /// operator's transactions are invalid from the block <c>F + 1</c> and valid in every
-        /// block up to <c>F</c>, whatever table or image the validating node has.  A rotation
-        /// that is applied late (e.g. the plugin range starts after <c>F</c>) does not
-        /// retroactively invalidate the blocks before it, and an image whose table lacks the
-        /// entry (e.g. a later regular release) still rejects the operator.</description></item>
+        /// <item><description>It depends on the rotation records written by the rotation
+        /// actions when the rotation is actually applied (block <c>F</c>), not on the height in
+        /// the table: the operator's transactions are invalid from the block <c>F + 1</c> and
+        /// valid in every block up to <c>F</c>, and a rotation applied late (e.g. the plugin
+        /// range starts after <c>F</c>) does not retroactively invalidate the blocks before it.
+        /// Only the records the rotation can have written are honored: with the table, those of
+        /// its addresses; without it (a later release), those in the summary that the rotation
+        /// writes over at <c>F</c> (see <see cref="ConsensusKeyRotationModule"/> and
+        /// <see cref="PatchOperatorModule"/>).  A record forged elsewhere before the protected
+        /// range is ignored.</description></item>
         /// </list>
         /// </para>
         /// <para>

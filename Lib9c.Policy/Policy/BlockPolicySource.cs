@@ -174,8 +174,10 @@ namespace Nekoyume.Blockchain.Policy
 
         /// <summary>
         /// Logs an error if the built-in consensus key rotation table or the patch operator
-        /// rotation table is inconsistent or cannot be loaded (e.g. a malformed hex value).  It never throws: the block validity rules do
-        /// not depend on the table, and a node must not stop because of it.
+        /// rotation table is inconsistent or cannot be loaded (e.g. a malformed hex value).
+        /// It never throws: a node must not stop because of it (a table that cannot be loaded
+        /// makes the rotation actions fail and the rules fall back to the rotation summary in
+        /// the state), and the release checks are where a wrong table must be caught.
         /// </summary>
         internal static void ReportRotationTableProblem()
         {

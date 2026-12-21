@@ -129,12 +129,11 @@ namespace Nekoyume.Action.ValidatorDelegation
             var operatorAddress = entry.Operator;
             var rewardRecipient = entry.RewardRecipient;
 
-            var checkRepository = new ValidatorRepository(world, context);
-            if (checkRepository.TryGetDelegatee(entry.NewConsensusAddress, out _))
-            {
-                throw new InvalidOperationException(
-                    "The new consensus address already has a validator delegatee.");
-            }
+            // A delegatee at the new consensus address (it could only have been planted before
+            // the protected range) used to make the rotation fail here.  It no longer does: the
+            // consensus set is filtered to the table's key in every block
+            // (UpdateValidators), so such a delegatee can never sign, and failing would only let
+            // it stop the rotation.
 
             // 1. Record the rotation first, so that every reward recipient lookup below
             //    (and in the following policy actions of this block) sees the new recipient.
@@ -158,7 +157,7 @@ namespace Nekoyume.Action.ValidatorDelegation
             validatorRepository.SetDelegatee(validatorDelegatee);
 
             // 3. Replace the old public key with the new one in the validator list.
-            var validatorList = validatorRepository.GetValidatorList()
+            var validatorList = ReadValidatorList(validatorRepository)
                 .RemoveValidator(entry.OldPublicKey)
                 .RemoveValidator(currentKey)
                 .SetValidator(new Validator(entry.NewPublicKey, power));
@@ -233,13 +232,43 @@ namespace Nekoyume.Action.ValidatorDelegation
 
         private static Currency? TryGetGoldCurrency(IWorld world)
         {
+            // The gold currency state is an ordinary legacy state; these are what reading a
+            // missing or malformed one throws.
             try
             {
                 return world.GetGoldCurrency();
             }
-            catch (Exception)
+            catch (Exception e) when (
+                e is InvalidOperationException
+                    or InvalidCastException
+                    or KeyNotFoundException
+                    or ArgumentException
+                    or FormatException
+                    or OverflowException
+                    or NullReferenceException)
             {
                 return null;
+            }
+        }
+
+        private static ValidatorList ReadValidatorList(ValidatorRepository repository)
+        {
+            // A malformed list (written before the protected range) reads as empty; the
+            // rotation then writes a list with the new key only.
+            try
+            {
+                return repository.GetValidatorList();
+            }
+            catch (Exception e) when (
+                e is InvalidCastException
+                    or KeyNotFoundException
+                    or ArgumentException
+                    or FormatException
+                    or OverflowException
+                    or IndexOutOfRangeException
+                    or NullReferenceException)
+            {
+                return new ValidatorList();
             }
         }
     }

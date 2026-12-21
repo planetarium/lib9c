@@ -225,20 +225,24 @@ public class RotateValidatorConsensusKeyTest : ValidatorDelegationTestBase
     }
 
     [Fact]
-    public void Execute_NewAddressAlreadyValidator_Throws()
+    public void Execute_NewAddressAlreadyValidator_StillRotates()
     {
-        // The new key is already a validator: the rotation must not happen.  A policy action
-        // that throws is reverted by the action evaluator, so the state stays as it was
-        // (see ConsensusKeyRotationChainTest.RotationFailure_KeepsOldKey for the chain level).
+        // A delegatee at the new consensus address (only possible if planted before the
+        // protected range) no longer stops the rotation: the set is filtered to the table's key
+        // every block, so it cannot sign anyway.
         var world = EnsureValidator(World, out var height);
         world = EnsureToMintAsset(world, _newKey, ValidatorGold, height);
         world = EnsurePromotedValidator(world, _newKey, ValidatorGold, height);
         var activation = height + 1;
         using var rotation = Override(activation);
 
-        var e = Assert.Throws<InvalidOperationException>(() => ExecuteRotate(world, activation));
-        Assert.Contains("already has a validator delegatee", e.Message);
-        Assert.False(world.HasAnyValidatorKeyRotation());
+        var result = ExecuteRotate(world, activation);
+
+        Assert.True(result.HasAnyValidatorKeyRotation());
+        Assert.Equal(
+            _newKey.PublicKey,
+            new ValidatorRepository(result, new ActionContext()).GetDelegatee(Operator).PublicKey);
+        Assert.Equal(_newKey.PublicKey, Assert.Single(result.GetValidatorSet().Validators).PublicKey);
     }
 
     [Fact]

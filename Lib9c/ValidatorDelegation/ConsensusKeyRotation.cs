@@ -67,7 +67,12 @@ namespace Nekoyume.ValidatorDelegation
         //
         // WARNING:
         // - Never remove or edit an entry once it has been released.  Re-executing past blocks
-        //   (resync, replay) with a different table produces a different state.
+        //   (resync, replay) with a different table produces a different state.  Also, with the
+        //   table the rotation records are honored only for its addresses: a build that drops
+        //   an entry while keeping others stops rejecting that operator, stops resolving its
+        //   new key's votes and stops filtering the validator set to its key.  A build with an
+        //   empty table falls back to the rotation summary written at F (operators, new keys,
+        //   recipients), which keeps these rules.
         // - The table is network specific.  The internal network and the mainnet share the old
         //   public keys, so an artifact built with the internal entries must never be deployed
         //   to the mainnet, and vice versa.  Build and release each network's artifact with its
@@ -128,6 +133,60 @@ namespace Nekoyume.ValidatorDelegation
         /// <returns><see langword="true"/> if the block belongs to the entry's chain.</returns>
         public static bool IsMinerOfEntry(Entry entry, Address miner)
             => miner.Equals(entry.OldPublicKey.Address) || miner.Equals(entry.NewConsensusAddress);
+
+        /// <summary>
+        /// The consensus keys that may be in the validator set of the block after
+        /// <paramref name="blockIndex"/> (written by <c>UpdateValidators</c> at its end), or
+        /// <see langword="null"/> not to filter.
+        /// <list type="bullet">
+        /// <item><description>With the table: for each operator whose entries include the block's
+        /// miner (this chain), the old key of its first entry before that entry's height, and
+        /// the new key of its latest entry from that height.</description></item>
+        /// <item><description>Without the table (a later release): the new keys of the summary
+        /// written by the rotation, if any.</description></item>
+        /// </list>
+        /// The mainnet planets have one validator each, so this keeps a validator planted or
+        /// hidden by a leaked state-writing key out of the set for good.
+        /// </summary>
+        /// <param name="state">The state the block is evaluated on.</param>
+        /// <param name="miner">The miner of the block.</param>
+        /// <param name="blockIndex">The block index.</param>
+        /// <returns>The allowed keys, or <see langword="null"/>.</returns>
+        public static ISet<PublicKey>? GetAllowedConsensusKeys(
+            IWorldState state, Address miner, long blockIndex)
+        {
+            var entries = Entries;
+            if (entries.Count == 0)
+            {
+                var summary = Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule
+                    .GetSummary(state);
+                return summary.Count > 0
+                    ? summary.Select(e => e.NewPublicKey).ToHashSet()
+                    : null;
+            }
+
+            var operators = entries
+                .Where(e => IsMinerOfEntry(e, miner))
+                .Select(e => e.Operator)
+                .ToHashSet();
+            if (operators.Count == 0)
+            {
+                return null;
+            }
+
+            var allowed = new HashSet<PublicKey>();
+            foreach (var op in operators)
+            {
+                var chain = entries
+                    .Where(e => e.Operator.Equals(op))
+                    .OrderBy(e => e.ActivationHeight)
+                    .ToList();
+                var latest = chain.LastOrDefault(e => e.ActivationHeight <= blockIndex);
+                allowed.Add(latest is null ? chain[0].OldPublicKey : latest.NewPublicKey);
+            }
+
+            return allowed;
+        }
 
         /// <summary>
         /// Returns <see langword="true"/> if <paramref name="signer"/> is the operator of an

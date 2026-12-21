@@ -260,13 +260,12 @@ namespace Lib9c.Tests.Policy
         }
 
         [Fact]
-        public void RotationRecord_IsHonoredOnlyWithTheTable()
+        public void RotationSummary_KeepsTheRulesWithoutTheTable()
         {
-            // The rule reads the rotation record in the state, but only for the table's
-            // operators: a record at any other address may have been written beforehand by a
-            // leaked state-writing key.  So a build whose table lacks the entry no longer rejects
-            // the operator (and no longer resolves the new key's votes): every later release
-            // must keep the entries (see the warning on ConsensusKeyRotation.DefaultEntries).
+            // A later release built without the table, on a chain where the rotation has been
+            // applied: the rules fall back to the summary that the rotation wrote at F, so the
+            // operator stays rejected, the new key's votes resolve to it, and the set stays the
+            // new key.  (A record forged at another address before S is still ignored.)
             var genesis = MakeGenesisBlock(_oldKey);
             using var testChain = new TestChain(genesis);
             var chain = testChain.Chain;
@@ -284,56 +283,50 @@ namespace Lib9c.Tests.Policy
             using var emptyTable = ConsensusKeyRotation.OverrideEntriesForTesting(
                 Array.Empty<ConsensusKeyRotation.Entry>());
             var operatorTx = MakeOperatorTransaction(chain, genesis);
-            Assert.False(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
-            Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(
+            Assert.True(ConsensusKeyRotationPolicy.IsRevokedSigner(chain, _oldKey.Address));
+            Assert.IsType<TxPolicyViolationException>(BlockPolicySource.ValidateNextBlockTxRaw(
                 chain, new NCActionLoader(), operatorTx));
+            var state = chain.GetNextWorldState()!;
+            Assert.Equal(_oldKey.Address, state.ResolveValidatorOperator(_newKey.Address));
+            Assert.Equal(_recipient, state.GetValidatorRewardRecipient(_oldKey.Address));
+
+            for (var i = 0; i < 2; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _newKey);
+            }
+
+            Assert.Equal(
+                _newKey.PublicKey,
+                Assert.Single(chain.GetNextWorldState()!.GetValidatorSet().Validators).PublicKey);
         }
 
         [Fact]
-        public void RotationFailure_KeepsOldKey()
+        public void NewAddressDelegatee_DoesNotStopTheRotation()
         {
-            // The new key is already a validator of the chain (both keys are in the genesis
-            // validator set), so the rotation fails in every block of the window.  The failing
-            // policy action is reverted and the chain keeps going with the old key.
+            // The new key already has a delegatee (both keys are in the genesis set).  The
+            // rotation used to fail on it; now the set is filtered to the table's key (the old
+            // key before F, the new key from F), so the other delegatee never signs and the
+            // rotation goes through.
             using var rotation = OverrideRotation();
             var genesis = MakeGenesisBlock(_oldKey, _newKey);
             using var testChain = new TestChain(genesis);
             var chain = testChain.Chain;
 
+            // The genesis block's end-block filter already keeps the old key only.
+            Assert.Equal(
+                _oldKey.PublicKey,
+                Assert.Single(chain.GetNextWorldState()!.GetValidatorSet().Validators).PublicKey);
             BlockCommit? lastCommit = null;
-            FungibleAssetValue? operatorMeadAtF = null;
-            for (var i = 1L; i <= Activation + 2; i++)
+            for (var i = 1L; i <= Activation; i++)
             {
-                lastCommit = AppendBlock(chain, lastCommit, _oldKey, _newKey);
-                if (i == Activation)
-                {
-                    operatorMeadAtF = chain.GetNextWorldState()!
-                        .GetBalance(_oldKey.Address, Currencies.Mead);
-                }
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
             }
 
             var state = chain.GetNextWorldState()!;
-            Assert.False(state.HasAnyValidatorKeyRotation());
-            var operatorDelegatee = new ValidatorRepository(new World(state), new ActionContext())
-                .GetDelegatee(_oldKey.Address);
-            Assert.Equal(_oldKey.PublicKey, operatorDelegatee.PublicKey);
-            Assert.Equal(
-                new HashSet<PublicKey> { _oldKey.PublicKey, _newKey.PublicKey },
-                state.GetValidatorSet().Validators.Select(v => v.PublicKey).ToHashSet());
-            Assert.Equal(Currencies.Mead * 0, state.GetBalance(_recipient, Currencies.Mead));
-            Assert.True(operatorMeadAtF!.Value.Sign > 0);
-            Assert.True(state.GetBalance(_oldKey.Address, Currencies.Mead) > operatorMeadAtF.Value);
-
-            // The rotation has not been applied, so the operator's transaction is still valid
-            // after F (no retroactive rejection), although this node does not stage it.
-            var operatorTx = MakeOperatorTransaction(chain, genesis);
-            Assert.Null(BlockPolicySource.ValidateNextBlockTxRaw(
-                chain, new NCActionLoader(), operatorTx));
-            Assert.False(new NCStagePolicy(TimeSpan.FromHours(1), 100).Stage(chain, operatorTx));
-            var honest = chain.ProposeBlock(_oldKey, lastCommit);
-            var forged = Forge(honest, _oldKey, operatorTx);
-            chain.Append(forged, MakeCommit(chain, forged, _oldKey, _newKey));
-            Assert.Equal(forged.Hash, chain.Tip.Hash);
+            Assert.True(state.HasAnyValidatorKeyRotation());
+            Assert.Equal(_newKey.PublicKey, Assert.Single(state.GetValidatorSet().Validators).PublicKey);
+            AppendBlock(chain, lastCommit, _newKey);
+            Assert.Equal(Activation + 1, chain.Tip.Index);
         }
 
         [Fact]
@@ -563,52 +556,35 @@ namespace Lib9c.Tests.Policy
         }
 
         [Fact]
-        public void Rotation_AppliesInALaterBlockOfTheWindow()
+        public void ValidatorSet_IsFilteredToTheTableKey()
         {
-            // The block F is proposed by another validator, so neither rotation is applied
-            // there (the chain is told by the miner); the next block proposed by the old key
-            // applies both, and the new key signs after that.
+            // With the table, the set written at the end of every block of this chain is the
+            // table's key only: another validator (here in the genesis set; a planted or hidden
+            // one in an attack) is dropped at the first end-block, and from F the new key
+            // replaces the old one.
             var other = new PrivateKey();
-            var newOperator = new PrivateKey().Address;
             using var rotation = OverrideRotation();
-            using var operatorRotation = PatchOperatorRotation.OverrideEntriesForTesting(new[]
-            {
-                new PatchOperatorRotation.Entry(
-                    _oldKey.Address,
-                    PatchTableSheet.Operator,
-                    newOperator,
-                    new PrivateKey().Address,
-                    20_000_000L,
-                    Activation),
-            });
             var genesis = MakeGenesisBlock(_oldKey, other);
             using var testChain = new TestChain(genesis);
             var chain = testChain.Chain;
 
+            // Dropped already by the genesis block's end-block filter.
+            Assert.Equal(
+                _oldKey.PublicKey,
+                Assert.Single(chain.GetNextWorldState()!.GetValidatorSet().Validators).PublicKey);
             BlockCommit? lastCommit = null;
-            for (var i = 1L; i < Activation; i++)
+            for (var i = 1L; i <= Activation; i++)
             {
-                lastCommit = AppendBlock(chain, lastCommit, _oldKey, other);
+                lastCommit = AppendBlock(chain, lastCommit, _oldKey);
             }
 
-            lastCommit = AppendBlock(chain, lastCommit, other, _oldKey);
-            var afterF = chain.GetNextWorldState()!;
-            Assert.False(afterF.HasAnyValidatorKeyRotation());
-            Assert.Equal(PatchTableSheet.Operator, afterF.GetPatchOperator());
-
-            lastCommit = AppendBlock(chain, lastCommit, _oldKey, other);
-            var afterF1 = chain.GetNextWorldState()!;
-            Assert.True(afterF1.HasAnyValidatorKeyRotation());
-            Assert.Equal(newOperator, afterF1.GetPatchOperator());
-            Assert.Contains(
-                afterF1.GetValidatorSet().Validators,
-                v => v.PublicKey.Equals(_newKey.PublicKey));
-            Assert.DoesNotContain(
-                afterF1.GetValidatorSet().Validators,
-                v => v.PublicKey.Equals(_oldKey.PublicKey));
-
-            AppendBlock(chain, lastCommit, _newKey, other);
-            Assert.Equal(Activation + 2, chain.Tip.Index);
+            for (var i = 0; i < 2; i++)
+            {
+                lastCommit = AppendBlock(chain, lastCommit, _newKey);
+                Assert.Equal(
+                    _newKey.PublicKey,
+                    Assert.Single(chain.GetNextWorldState()!.GetValidatorSet().Validators).PublicKey);
+            }
         }
 
         private static void StagePatch(

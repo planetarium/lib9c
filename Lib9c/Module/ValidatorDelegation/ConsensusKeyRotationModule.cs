@@ -1,6 +1,8 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Bencodex.Types;
 using Libplanet.Action.State;
 using Libplanet.Crypto;
@@ -13,25 +15,33 @@ namespace Nekoyume.Module.ValidatorDelegation
     /// Reads and writes the validator consensus key rotation state stored in the
     /// <see cref="Addresses.ValidatorConsensusKeyRotation"/> account.
     /// <para>
-    /// The account has three kinds of keys:
+    /// The account has these keys:
     /// <list type="bullet">
     /// <item><description>A new consensus address → the operator address
-    /// (<see cref="Binary"/>, an alias).  After a second rotation of the same operator both
-    /// new consensus addresses keep their aliases, so the votes of the previous key (the last
-    /// commit of the block before the second rotation) are still resolved.</description></item>
+    /// (<see cref="Binary"/>, an alias).</description></item>
     /// <item><description>An operator address → its
     /// <see cref="ValidatorKeyRotationRecord"/> (<see cref="List"/>), which holds the latest
     /// rotation of the operator.</description></item>
     /// <item><description><see cref="RotationCountKey"/> → the number of applied rotations
     /// (<see cref="Integer"/>).</description></item>
+    /// <item><description><see cref="SummaryKey"/> → the summary of the applied rotations of
+    /// the chain: for each rotated operator, its new public key and its reward recipient.
+    /// </description></item>
     /// </list>
     /// </para>
     /// <para>
-    /// When the account is empty (no rotation applied), every helper returns the given address
-    /// as is, so callers behave exactly as before.  Only the keys that the table can write are
-    /// honored (the operators and the new consensus addresses of
-    /// <see cref="ConsensusKeyRotation.Entries"/>): a value at any other address may have been
-    /// written before the rotation by a leaked state-writing key and is ignored.
+    /// The leaked patch operator key could write this account before the plugin range that
+    /// protects it (S).  So only the keys that the rotation can have written are honored:
+    /// <list type="bullet">
+    /// <item><description>With the table (<see cref="ConsensusKeyRotation.Entries"/> not
+    /// empty): the operators and the new consensus addresses of its entries.
+    /// </description></item>
+    /// <item><description>Without the table (a later regular release): the operators and the
+    /// new consensus addresses in the summary.  The rotation writes the summary over whatever
+    /// is there (keeping only elements that match its table), and the account is protected
+    /// from S, so a forged summary is replaced at F.</description></item>
+    /// </list>
+    /// A value anywhere else is ignored, and every value is read without throwing.
     /// </para>
     /// </summary>
     public static class ConsensusKeyRotationModule
@@ -40,6 +50,15 @@ namespace Nekoyume.Module.ValidatorDelegation
         /// The key in the rotation account that holds the number of applied rotations.
         /// </summary>
         public static readonly Address RotationCountKey = Addresses.ValidatorConsensusKeyRotation;
+
+        /// <summary>
+        /// The key in the rotation account that holds the summary of the applied rotations.
+        /// </summary>
+        public static readonly Address SummaryKey =
+            new Address("0000000000000000000000000000000000000317");
+
+        private const string SummaryTypeName = "validator_key_rotation_summary";
+        private const long SummaryVersion = 1;
 
         /// <summary>
         /// Resolves a consensus address (the address of a vote's or a block's public key)
@@ -57,13 +76,10 @@ namespace Nekoyume.Module.ValidatorDelegation
                 .GetState(consensusAddress);
             if (value is Binary binary && binary.ByteArray.Length == Address.Size)
             {
-                // Only an alias that the table could have written is honored: a value at any
-                // other address may have been written beforehand by a leaked state-writing key.
-                var operatorAddress = new Address(binary);
-                foreach (var entry in ConsensusKeyRotation.Entries)
+                var operatorAddress = new Address(binary.ByteArray);
+                foreach (var (newAddress, op) in RecognizedAliases(worldState))
                 {
-                    if (entry.NewConsensusAddress.Equals(consensusAddress)
-                        && entry.Operator.Equals(operatorAddress))
+                    if (newAddress.Equals(consensusAddress) && op.Equals(operatorAddress))
                     {
                         return operatorAddress;
                     }
@@ -87,7 +103,8 @@ namespace Nekoyume.Module.ValidatorDelegation
                 : operatorAddress;
 
         /// <summary>
-        /// Tries to get the rotation record of the given operator.
+        /// Tries to get the rotation record of the given operator.  Only the record of a
+        /// recognized operator is read; a malformed one reads as none.
         /// </summary>
         /// <param name="worldState">The world state.</param>
         /// <param name="operatorAddress">The operator address.</param>
@@ -98,29 +115,28 @@ namespace Nekoyume.Module.ValidatorDelegation
             Address operatorAddress,
             out ValidatorKeyRotationRecord record)
         {
-            // Only the record of a table operator is honored (see ResolveValidatorOperator).
-            var value = IsTableOperator(operatorAddress)
-                ? worldState
-                    .GetAccountState(Addresses.ValidatorConsensusKeyRotation)
-                    .GetState(operatorAddress)
-                : null;
-            if (value is List list)
+            record = null!;
+            if (!RecognizedOperators(worldState).Contains(operatorAddress))
             {
-                // A malformed value (e.g. written by a leaked key before the rotation) reads as
-                // no record instead of failing every reward allocation.
-                try
-                {
-                    record = new ValidatorKeyRotationRecord(list);
-                    return true;
-                }
-                catch (Exception)
-                {
-                    // Fall through.
-                }
+                return false;
             }
 
-            record = null!;
-            return false;
+            if (worldState.GetAccountState(Addresses.ValidatorConsensusKeyRotation)
+                    .GetState(operatorAddress) is not List list)
+            {
+                return false;
+            }
+
+            try
+            {
+                record = new ValidatorKeyRotationRecord(list);
+                return true;
+            }
+            catch (Exception)
+            {
+                record = null!;
+                return false;
+            }
         }
 
         /// <summary>
@@ -155,7 +171,7 @@ namespace Nekoyume.Module.ValidatorDelegation
 
         /// <summary>
         /// Returns <see langword="true"/> if the given address appears in the rotation state,
-        /// either as a rotated operator or as a new consensus address.
+        /// either as a rotated operator or as a new consensus address (recognized ones only).
         /// </summary>
         /// <param name="worldState">The world state.</param>
         /// <param name="address">The address to check.</param>
@@ -164,25 +180,70 @@ namespace Nekoyume.Module.ValidatorDelegation
         public static bool IsValidatorKeyRotationAddress(
             this IWorldState worldState, Address address)
             => !address.Equals(RotationCountKey)
-                && (IsTableOperator(address)
-                    || ConsensusKeyRotation.Entries.Any(e => e.NewConsensusAddress.Equals(address)))
+                && !address.Equals(SummaryKey)
+                && (RecognizedOperators(worldState).Contains(address)
+                    || RecognizedAliases(worldState).Any(a => a.NewAddress.Equals(address)))
                 && worldState
                     .GetAccountState(Addresses.ValidatorConsensusKeyRotation)
                     .GetState(address) is not null;
 
-        private static bool IsTableOperator(Address address)
-            => ConsensusKeyRotation.Entries.Any(e => e.Operator.Equals(address));
-
         /// <summary>
-        /// Returns <see langword="true"/> if at least one rotation has been applied.
+        /// Returns <see langword="true"/> if at least one rotation has been applied.  A count
+        /// out of range or of a wrong type reads as zero.
         /// </summary>
         /// <param name="worldState">The world state.</param>
         /// <returns><see langword="true"/> if any rotation has been applied.</returns>
         public static bool HasAnyValidatorKeyRotation(this IWorldState worldState)
-            => worldState
-                .GetAccountState(Addresses.ValidatorConsensusKeyRotation)
-                .GetState(RotationCountKey) is Integer count
-                && count > 0;
+            => ReadCount(worldState) > 0 || GetSummary(worldState).Count > 0;
+
+        /// <summary>
+        /// Gets the summary of the applied rotations: for each rotated operator, its new public
+        /// key and its reward recipient.  A malformed summary (or element) reads as empty.
+        /// </summary>
+        /// <param name="worldState">The world state.</param>
+        /// <returns>The summary elements.</returns>
+        public static IReadOnlyList<(Address Operator, PublicKey NewPublicKey, Address RewardRecipient)>
+            GetSummary(this IWorldState worldState)
+        {
+            var elements = new List<(Address, PublicKey, Address)>();
+            if (worldState.GetAccountState(Addresses.ValidatorConsensusKeyRotation)
+                    .GetState(SummaryKey) is not List list)
+            {
+                return elements;
+            }
+
+            try
+            {
+                if (list.Count < 3
+                    || list[0] is not Text text || text != SummaryTypeName
+                    || list[1] is not Integer version || version.Value != SummaryVersion
+                    || list[2] is not List items)
+                {
+                    return elements;
+                }
+
+                foreach (var item in items)
+                {
+                    if (item is List { Count: 3 } element
+                        && element[0] is Binary op && op.ByteArray.Length == Address.Size
+                        && element[1] is Binary key
+                        && element[2] is Binary recipient
+                        && recipient.ByteArray.Length == Address.Size)
+                    {
+                        elements.Add((
+                            new Address(op.ByteArray),
+                            new PublicKey(key.ByteArray),
+                            new Address(recipient.ByteArray)));
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                elements.Clear();
+            }
+
+            return elements;
+        }
 
         /// <summary>
         /// Throws if the given signer is a rotated operator address or a new consensus
@@ -205,9 +266,15 @@ namespace Nekoyume.Module.ValidatorDelegation
 
         /// <summary>
         /// Records a rotation: the alias from the new consensus address to the operator, the
-        /// record of the operator, and the rotation count.  A later rotation of an operator
-        /// replaces its record and adds the alias of its new consensus address; the alias of
-        /// the previous key stays, so its last commit is still resolved.
+        /// record of the operator, the rotation count and the summary.  A later rotation of an
+        /// operator replaces its record and its summary element and adds the alias of its new
+        /// consensus address; the alias of the previous key stays, so its last commit is still
+        /// resolved.
+        /// <para>
+        /// Everything is written over whatever is there and nothing it reads can throw: any
+        /// conflicting or malformed value could only have been written beforehand by a leaked
+        /// key, and failing would let that key stop the rotation.
+        /// </para>
         /// </summary>
         /// <param name="world">The world.</param>
         /// <param name="entry">The rotation entry.</param>
@@ -216,22 +283,59 @@ namespace Nekoyume.Module.ValidatorDelegation
         public static IWorld SetValidatorKeyRotation(
             this IWorld world, ConsensusKeyRotation.Entry entry, long height)
         {
-            // Written over whatever is there: the entries are consistent (Validate), and any
-            // conflicting key could only have been written beforehand by a leaked key; refusing
-            // it would let that key stop the rotation.
             var record = new ValidatorKeyRotationRecord(
                 entry.NewPublicKey, entry.RewardRecipient, revoked: true, height);
-            var count = world
-                .GetAccountState(Addresses.ValidatorConsensusKeyRotation)
-                .GetState(RotationCountKey) is Integer c
-                ? (long)c.Value
-                : 0L;
+            var count = ReadCount(world);
+
+            // The summary keeps only the elements that are projections of the table (so a
+            // forged element is dropped) of other operators, and this entry's element.
+            var tableElements = ConsensusKeyRotation.Entries
+                .Select(e => (e.Operator, e.NewPublicKey, e.RewardRecipient))
+                .ToHashSet();
+            var summary = world.GetSummary()
+                .Where(e => tableElements.Contains(e) && !e.Operator.Equals(entry.Operator))
+                .Append((entry.Operator, entry.NewPublicKey, entry.RewardRecipient))
+                .Select(e => (IValue)List.Empty
+                    .Add(e.Operator.Bencoded)
+                    .Add(e.NewPublicKey.Format(true))
+                    .Add(e.RewardRecipient.Bencoded));
+            var summaryValue = List.Empty
+                .Add(SummaryTypeName)
+                .Add(SummaryVersion)
+                .Add(new List(summary));
+
             return world.MutateAccount(
                 Addresses.ValidatorConsensusKeyRotation,
                 account => account
                     .SetState(entry.NewConsensusAddress, entry.Operator.Bencoded)
                     .SetState(entry.Operator, record.Bencoded)
-                    .SetState(RotationCountKey, new Integer(count + 1)));
+                    .SetState(RotationCountKey, new Integer(count + 1))
+                    .SetState(SummaryKey, summaryValue));
+        }
+
+        private static long ReadCount(IWorldState worldState)
+            => worldState.GetAccountState(Addresses.ValidatorConsensusKeyRotation)
+                    .GetState(RotationCountKey) is Integer c
+                && c.Value >= BigInteger.Zero
+                && c.Value < long.MaxValue
+                ? (long)c.Value
+                : 0L;
+
+        private static ISet<Address> RecognizedOperators(IWorldState worldState)
+        {
+            var entries = ConsensusKeyRotation.Entries;
+            return entries.Count > 0
+                ? entries.Select(e => e.Operator).ToHashSet()
+                : worldState.GetSummary().Select(e => e.Operator).ToHashSet();
+        }
+
+        private static IEnumerable<(Address NewAddress, Address Operator)> RecognizedAliases(
+            IWorldState worldState)
+        {
+            var entries = ConsensusKeyRotation.Entries;
+            return entries.Count > 0
+                ? entries.Select(e => (e.NewConsensusAddress, e.Operator))
+                : worldState.GetSummary().Select(e => (e.NewPublicKey.Address, e.Operator));
         }
     }
 }

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Numerics;
 using Bencodex.Types;
 using Libplanet.Action.State;
 using Libplanet.Crypto;
@@ -25,10 +26,12 @@ namespace Nekoyume.Module
     /// replaced it (<see cref="Integer"/>).</description></item>
     /// </list>
     /// When the account is empty, or its record cannot be read, the operator is
-    /// <see cref="PatchTableSheet.Operator"/> as before.  Only what the table can write is
-    /// honored: a record whose [old, new] is an entry of the table, and a revoked mark of an
-    /// entry's old operator.  Anything else may have been written before the rotation by the
-    /// leaked operator key and is ignored.
+    /// <see cref="PatchTableSheet.Operator"/> as before.  Only what the rotation can have
+    /// written is honored.  With the table: a record whose [old, new] is an entry, and a
+    /// revoked mark of an entry's old operator.  Without the table (a later release): the
+    /// record (written over at F, protected from S), and the revoked mark of its old operator
+    /// (only the latest rotation's).  Anything else may have been written before the rotation
+    /// by the leaked operator key and is ignored.
     /// </para>
     /// <para>
     /// <see cref="ThrowIfProtectedStateTarget"/> applies whatever the table is: from the plugin
@@ -109,8 +112,7 @@ namespace Nekoyume.Module
         /// <returns>The patch operator.</returns>
         public static Address GetPatchOperator(this IWorldState worldState)
             => TryGetRecord(worldState, out var oldOperator, out var newOperator)
-                && PatchOperatorRotation.Entries.Any(e =>
-                    e.OldOperator.Equals(oldOperator) && e.NewOperator.Equals(newOperator))
+                && IsRecognizedRecord(oldOperator, newOperator)
                 ? newOperator
                 : PatchTableSheet.Operator;
 
@@ -134,7 +136,7 @@ namespace Nekoyume.Module
         /// <returns><see langword="true"/> if the address is a revoked patch operator.</returns>
         public static bool IsRevokedPatchOperator(this IWorldState worldState, Address address)
             => !address.Equals(CurrentKey)
-                && PatchOperatorRotation.Entries.Any(e => e.OldOperator.Equals(address))
+                && IsRecognizedRevokedOperator(worldState, address)
                 && worldState.GetAccountState(Addresses.PatchOperatorRotation)
                     .GetState(address) is not null;
 
@@ -168,16 +170,26 @@ namespace Nekoyume.Module
         public static IWorld ApplyPatchOperatorRotation(
             this IWorld world, PatchOperatorRotation.Entry entry, long height)
         {
+            // The admin state first: it reads nothing, so nothing below can keep it from being
+            // written.
+            world = world.SetLegacyState(
+                AdminState.Address,
+                new AdminState(entry.AdminAddress, entry.AdminValidUntil).Serialize());
+
             // Re-applied within the window (e.g. the admin state was renewed): keep the height
-            // of the record that is already there for this entry.
+            // of the record that is already there for this entry, if it is a sane one (not
+            // negative, not after this block).  Anything else is this block's height.
+            var recordHeight = height;
             if (TryGetRecord(world, out var recordedOld, out var recordedNew)
                 && recordedOld.Equals(entry.OldOperator)
                 && recordedNew.Equals(entry.NewOperator)
                 && world.GetAccountState(Addresses.PatchOperatorRotation).GetState(CurrentKey)
-                    is List existing
-                && existing[4] is Integer recordedHeight)
+                    is List { Count: >= 5 } existing
+                && existing[4] is Integer recorded
+                && recorded.Value >= BigInteger.Zero
+                && recorded.Value <= height)
             {
-                height = (long)recordedHeight.Value;
+                recordHeight = (long)recorded.Value;
             }
 
             var record = List.Empty
@@ -185,16 +197,43 @@ namespace Nekoyume.Module
                 .Add(StateVersion)
                 .Add(entry.OldOperator.Bencoded)
                 .Add(entry.NewOperator.Bencoded)
-                .Add(height);
-            world = world.MutateAccount(
+                .Add(recordHeight);
+            return world.MutateAccount(
                 Addresses.PatchOperatorRotation,
                 account => account
                     .SetState(CurrentKey, record)
-                    .SetState(entry.OldOperator, new Integer(height))
+                    .SetState(entry.OldOperator, new Integer(recordHeight))
                     .RemoveState(entry.NewOperator));
-            return world.SetLegacyState(
-                AdminState.Address,
-                new AdminState(entry.AdminAddress, entry.AdminValidUntil).Serialize());
+        }
+
+        /// <summary>
+        /// Whether a record [old, new] is one the rotation could have written: an entry of the
+        /// table, or, without the table (a later release), any well-formed record (the rotation
+        /// writes it over whatever is there at F, and the account is protected from S).
+        /// </summary>
+        private static bool IsRecognizedRecord(Address oldOperator, Address newOperator)
+        {
+            var entries = PatchOperatorRotation.Entries;
+            return entries.Count == 0
+                || entries.Any(e =>
+                    e.OldOperator.Equals(oldOperator) && e.NewOperator.Equals(newOperator));
+        }
+
+        /// <summary>
+        /// Whether a revoked mark at <paramref name="address"/> is one the rotation could have
+        /// written: an old operator of the table, or, without the table, the old operator of
+        /// the current record.
+        /// </summary>
+        private static bool IsRecognizedRevokedOperator(IWorldState worldState, Address address)
+        {
+            var entries = PatchOperatorRotation.Entries;
+            if (entries.Count > 0)
+            {
+                return entries.Any(e => e.OldOperator.Equals(address));
+            }
+
+            return TryGetRecord(worldState, out var oldOperator, out _)
+                && oldOperator.Equals(address);
         }
 
         private static bool IsAdminState(Dictionary serialized, PatchOperatorRotation.Entry entry)

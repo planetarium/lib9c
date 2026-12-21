@@ -33,6 +33,16 @@ namespace Nekoyume.Action.ValidatorDelegation
             var repository = new ValidatorRepository(world, context);
             var validators = repository.GetValidatorList().ActiveSet();
 
+            // The consensus key rotation hard fork: only the table's key of this chain (or,
+            // without the table, the summary's keys) may be in the set, so a validator planted
+            // or hidden by a leaked state-writing key never comes into it.  Without a table and
+            // a summary nothing is filtered.
+            if (ConsensusKeyRotation.GetAllowedConsensusKeys(
+                    world, context.Miner, context.BlockIndex) is { } allowed)
+            {
+                validators = validators.Where(v => allowed.Contains(v.PublicKey)).ToList();
+            }
+
             // Never write an empty validator set: the chain could not commit any further
             // block.  No block that has been committed so far wrote an empty set (the chain
             // would have halted), so this guard does not change the result of past blocks.
