@@ -125,8 +125,14 @@ namespace Nekoyume.ValidatorDelegation
 
         IValue IBencodable.Bencoded => Bencoded;
 
+        /// <summary>
+        /// The consensus public key of this validator. Only a consensus key rotation changes it.
+        /// </summary>
         public PublicKey PublicKey { get; private set; }
 
+        /// <summary>
+        /// Whether this validator is in the active validator set.
+        /// </summary>
         public bool IsActive { get; private set; }
 
         public BigInteger Power => TotalDelegated.RawValue;
