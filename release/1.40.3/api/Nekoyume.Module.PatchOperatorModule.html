@@ -1,0 +1,486 @@
+﻿<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>Class PatchOperatorModule | Lib9c </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="Class PatchOperatorModule | Lib9c ">
+      
+      <meta name="description" content="Reads and writes the patch operator rotation state stored in the  account, and guards the accounts that the generic state patch actions must not write.  The account has two kinds of keys:  → the latest rotation [“patch_operator_rotation”, 1, old operator, new operator, height]. A replaced (revoked) operator address → the height of the block that replaced it (). When the account is empty, or its record cannot be read, the operator is  as before.  Only what the rotation can have written is honored.  With the table: a record whose [old, new] is an entry, and a revoked mark of an entry&#39;s old operator.  Without the table (a later release): the record (written over at F, protected from S), and the revoked mark of its old operator (only the latest rotation&#39;s).  Anything else may have been written before the rotation by the leaked operator key and is ignored.  applies whatever the table is: from the plugin range that ships this code, the state patch actions cannot write the protected accounts even with an empty table.">
+      <link rel="icon" href="../favicon.ico">
+      <link rel="stylesheet" href="../public/docfx.min.css">
+      <link rel="stylesheet" href="../public/main.css">
+      <meta name="docfx:navrel" content="../toc.html">
+      <meta name="docfx:tocrel" content="toc.html">
+      
+      <meta name="docfx:rel" content="../">
+      
+      
+      <meta name="docfx:docurl" content="https://github.com/planetarium/lib9c/new/release/1.40.3/apiSpec/new?filename=Nekoyume_Module_PatchOperatorModule.md&amp;value=---%0Auid%3A%20Nekoyume.Module.PatchOperatorModule%0Asummary%3A%20&#39;*You%20can%20override%20summary%20for%20the%20API%20here%20using%20*MARKDOWN*%20syntax&#39;%0A---%0A%0A*Please%20type%20below%20more%20information%20about%20this%20API%3A*%0A%0A">
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="module" src="./../public/docfx.min.js"></script>
+
+      <script>
+        const theme = localStorage.getItem('theme') || 'auto'
+        document.documentElement.setAttribute('data-bs-theme', theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme)
+      </script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="" data-yaml-mime="ManagedReference">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../index.html">
+            <img id="logo" class="svg" src="../logo.svg" alt="Lib9c">
+            Lib9c
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled="" placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="Nekoyume.Module.PatchOperatorModule">
+
+
+
+  <h1 id="Nekoyume_Module_PatchOperatorModule" data-uid="Nekoyume.Module.PatchOperatorModule" class="text-break">
+Class PatchOperatorModule  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L43"><i class="bi bi-code-slash"></i></a>
+  </h1>
+
+  <div class="facts text-secondary">
+    <dl><dt>Namespace</dt><dd><a class="xref" href="Nekoyume.html">Nekoyume</a>.<a class="xref" href="Nekoyume.Module.html">Module</a></dd></dl>
+  <dl><dt>Assembly</dt><dd>Lib9c.dll</dd></dl>
+  </div>
+
+  <div class="markdown summary"><p>Reads and writes the patch operator rotation state stored in the
+<a class="xref" href="Nekoyume.Addresses.html#Nekoyume_Addresses_PatchOperatorRotation">PatchOperatorRotation</a> account, and guards the accounts that the
+generic state patch actions must not write.</p>
+<p>
+The account has two kinds of keys:
+<ul><li><a class="xref" href="Nekoyume.Module.PatchOperatorModule.html#Nekoyume_Module_PatchOperatorModule_CurrentKey">CurrentKey</a> → the latest rotation
+<code>[“patch_operator_rotation”, 1, old operator, new operator, height]</code>.
+</li><li>A replaced (revoked) operator address → the height of the block that
+replaced it (<span class="xref">Bencodex.Types.Integer</span>).</li></ul>
+When the account is empty, or its record cannot be read, the operator is
+<a class="xref" href="Nekoyume.Action.PatchTableSheet.html#Nekoyume_Action_PatchTableSheet_Operator">Operator</a> as before.  Only what the rotation can have
+written is honored.  With the table: a record whose [old, new] is an entry, and a
+revoked mark of an entry's old operator.  Without the table (a later release): the
+record (written over at F, protected from S), and the revoked mark of its old operator
+(only the latest rotation's).  Anything else may have been written before the rotation
+by the leaked operator key and is ignored.
+<p><a class="xref" href="Nekoyume.Module.PatchOperatorModule.html#Nekoyume_Module_PatchOperatorModule_ThrowIfProtectedStateTarget_Libplanet_Crypto_Address_Libplanet_Crypto_Address_">ThrowIfProtectedStateTarget(Address, Address)</a> applies whatever the table is: from the plugin
+range that ships this code, the state patch actions cannot write the protected accounts
+even with an empty table.
+</p>
+</div>
+  <div class="markdown conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static class PatchOperatorModule</code></pre>
+  </div>
+
+
+
+
+  <dl class="typelist inheritance">
+    <dt>Inheritance</dt>
+    <dd>
+      <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+      <div><span class="xref">PatchOperatorModule</span></div>
+    </dd>
+  </dl>
+
+
+
+  <dl class="typelist inheritedMembers">
+    <dt>Inherited Members</dt>
+    <dd>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </dd></dl>
+
+
+
+
+
+
+  <h2 class="section" id="fields">Fields
+</h2>
+
+
+
+  <h3 id="Nekoyume_Module_PatchOperatorModule_CurrentKey" data-uid="Nekoyume.Module.PatchOperatorModule.CurrentKey">
+  CurrentKey
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L48"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The key in the rotation account that holds the latest rotation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static readonly Address CurrentKey</code></pre>
+  </div>
+
+
+
+
+  <h4 class="section">Field Value</h4>
+  <dl class="parameters">
+    <dt><span class="xref">Address</span></dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  <h3 id="Nekoyume_Module_PatchOperatorModule_ProtectedAccounts" data-uid="Nekoyume.Module.PatchOperatorModule.ProtectedAccounts">
+  ProtectedAccounts
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L57"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The accounts that <a class="xref" href="Nekoyume.Action.SetAddressState.html">SetAddressState</a>,
+<a class="xref" href="Nekoyume.Action.SetAddressStateCompressed.html">SetAddressStateCompressed</a> and <a class="xref" href="Nekoyume.Action.RemoveAddressState.html">RemoveAddressState</a> must not
+write: the rotation records, the validator delegation and the guild delegation
+accounts, and the consensus validator set.  The patch operator key may be leaked, so
+it must not be able to forge a rotation, a validator, or a delegation ledger.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static readonly ImmutableHashSet&lt;Address&gt; ProtectedAccounts</code></pre>
+  </div>
+
+
+
+
+  <h4 class="section">Field Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.immutable.immutablehashset-1">ImmutableHashSet</a>&lt;<span class="xref">Address</span>&gt;</dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+  <h2 class="section" id="methods">Methods
+</h2>
+
+
+  <a id="Nekoyume_Module_PatchOperatorModule_ApplyPatchOperatorRotation_" data-uid="Nekoyume.Module.PatchOperatorModule.ApplyPatchOperatorRotation*"></a>
+
+  <h3 id="Nekoyume_Module_PatchOperatorModule_ApplyPatchOperatorRotation_Libplanet_Action_State_IWorld_Nekoyume_Action_PatchOperatorRotation_Entry_System_Int64_" data-uid="Nekoyume.Module.PatchOperatorModule.ApplyPatchOperatorRotation(Libplanet.Action.State.IWorld,Nekoyume.Action.PatchOperatorRotation.Entry,System.Int64)">
+  ApplyPatchOperatorRotation(IWorld, Entry, long)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L154"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Applies a rotation of the patch operator over whatever the state has: the record,
+the revoked mark of the old operator, no revoked mark on the new operator, and the
+entry's admin state.  It never reads what the old operator could have written before.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IWorld ApplyPatchOperatorRotation(this IWorld world, PatchOperatorRotation.Entry entry, long height)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>world</code> <span class="xref">IWorld</span></dt>
+    <dd><p>The world.</p>
+</dd>
+    <dt><code>entry</code> <a class="xref" href="Nekoyume.Action.PatchOperatorRotation.html">PatchOperatorRotation</a>.<a class="xref" href="Nekoyume.Action.PatchOperatorRotation.Entry.html">Entry</a></dt>
+    <dd><p>The rotation entry.</p>
+</dd>
+    <dt><code>height</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></dt>
+    <dd><p>The height of the block that executes the rotation.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><span class="xref">IWorld</span></dt>
+    <dd><p>The world with the rotation applied.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_PatchOperatorModule_GetPatchOperator_" data-uid="Nekoyume.Module.PatchOperatorModule.GetPatchOperator*"></a>
+
+  <h3 id="Nekoyume_Module_PatchOperatorModule_GetPatchOperator_Libplanet_Action_State_IWorldState_" data-uid="Nekoyume.Module.PatchOperatorModule.GetPatchOperator(Libplanet.Action.State.IWorldState)">
+  GetPatchOperator(IWorldState)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L115"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Gets the patch operator of the chain: the new operator of the latest rotation, or
+<a class="xref" href="Nekoyume.Action.PatchTableSheet.html#Nekoyume_Action_PatchTableSheet_Operator">Operator</a> if none has been applied or the record cannot
+be read.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static Address GetPatchOperator(this IWorldState worldState)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><span class="xref">Address</span></dt>
+    <dd><p>The patch operator.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_PatchOperatorModule_HasPatchOperatorRotation_" data-uid="Nekoyume.Module.PatchOperatorModule.HasPatchOperatorRotation*"></a>
+
+  <h3 id="Nekoyume_Module_PatchOperatorModule_HasPatchOperatorRotation_Libplanet_Action_State_IWorldState_" data-uid="Nekoyume.Module.PatchOperatorModule.HasPatchOperatorRotation(Libplanet.Action.State.IWorldState)">
+  HasPatchOperatorRotation(IWorldState)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L128"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the chain has anything at the rotation record key,
+i.e. a patch operator rotation has been (or was claimed to be) applied.  The admin
+permission check then rejects a missing <a class="xref" href="Nekoyume.Model.State.AdminState.html">AdminState</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool HasPatchOperatorRotation(this IWorldState worldState)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the record key has a value.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_PatchOperatorModule_IsRevokedPatchOperator_" data-uid="Nekoyume.Module.PatchOperatorModule.IsRevokedPatchOperator*"></a>
+
+  <h3 id="Nekoyume_Module_PatchOperatorModule_IsRevokedPatchOperator_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_" data-uid="Nekoyume.Module.PatchOperatorModule.IsRevokedPatchOperator(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address)">
+  IsRevokedPatchOperator(IWorldState, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L139"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the given address is a patch operator that has been
+replaced by a rotation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsRevokedPatchOperator(this IWorldState worldState, Address address)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+    <dt><code>address</code> <span class="xref">Address</span></dt>
+    <dd><p>The address to check.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the address is a revoked patch operator.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_PatchOperatorModule_ThrowIfProtectedStateTarget_" data-uid="Nekoyume.Module.PatchOperatorModule.ThrowIfProtectedStateTarget*"></a>
+
+  <h3 id="Nekoyume_Module_PatchOperatorModule_ThrowIfProtectedStateTarget_Libplanet_Crypto_Address_Libplanet_Crypto_Address_" data-uid="Nekoyume.Module.PatchOperatorModule.ThrowIfProtectedStateTarget(Libplanet.Crypto.Address,Libplanet.Crypto.Address)">
+  ThrowIfProtectedStateTarget(Address, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L96"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Throws if a generic state patch must not write <code class="paramref">targetAddress</code> in
+<code class="paramref">accountAddress</code>: a <a class="xref" href="Nekoyume.Module.PatchOperatorModule.html#Nekoyume_Module_PatchOperatorModule_ProtectedAccounts">protected
+    account</a>, or the <a class="xref" href="Nekoyume.Model.State.AdminState.html">AdminState</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static void ThrowIfProtectedStateTarget(Address accountAddress, Address targetAddress)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>accountAddress</code> <span class="xref">Address</span></dt>
+    <dd><p>The account to write.</p>
+</dd>
+    <dt><code>targetAddress</code> <span class="xref">Address</span></dt>
+    <dd><p>The address in the account.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></dt>
+    <dd><p>Thrown when the target is protected.</p>
+</dd>
+  </dl>
+
+
+
+
+</article>
+
+        <div class="contribution d-print-none">
+          <a href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/PatchOperatorModule.cs/#L43" class="edit-link">Edit this page</a>
+        </div>
+
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          <span>Made with <a href="https://dotnet.github.io/docfx">docfx</a></span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

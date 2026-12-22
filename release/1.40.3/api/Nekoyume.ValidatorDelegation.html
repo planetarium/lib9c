@@ -1,0 +1,214 @@
+﻿<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>Namespace Nekoyume.ValidatorDelegation | Lib9c </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="Namespace Nekoyume.ValidatorDelegation | Lib9c ">
+      
+      
+      <link rel="icon" href="../favicon.ico">
+      <link rel="stylesheet" href="../public/docfx.min.css">
+      <link rel="stylesheet" href="../public/main.css">
+      <meta name="docfx:navrel" content="../toc.html">
+      <meta name="docfx:tocrel" content="toc.html">
+      
+      <meta name="docfx:rel" content="../">
+      
+      
+      
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="module" src="./../public/docfx.min.js"></script>
+
+      <script>
+        const theme = localStorage.getItem('theme') || 'auto'
+        document.documentElement.setAttribute('data-bs-theme', theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme)
+      </script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="" data-yaml-mime="ManagedReference">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../index.html">
+            <img id="logo" class="svg" src="../logo.svg" alt="Lib9c">
+            Lib9c
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled="" placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="Nekoyume.ValidatorDelegation">
+
+  <h1 id="Nekoyume_ValidatorDelegation" data-uid="Nekoyume.ValidatorDelegation" class="text-break">Namespace Nekoyume.ValidatorDelegation</h1>
+  <div class="markdown level0 summary"></div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="markdown level0 remarks"></div>
+
+    <h3 id="classes">
+Classes
+</h3>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.AbstainHistory.html">AbstainHistory</a></dt>
+      <dd></dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html">ConsensusKeyRotation</a></dt>
+      <dd><p>The static table of validator consensus key rotations (hard fork).</p>
+<p>
+Each <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">ConsensusKeyRotation.Entry</a> replaces the consensus public key of a validator whose key
+has been compromised (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_OldPublicKey">OldPublicKey</a>) with a new one
+(<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_NewPublicKey">NewPublicKey</a>) at <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_ActivationHeight">ActivationHeight</a>.
+The validator keeps its operator address (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Operator">Operator</a>) and its whole
+delegation ledger, while every reward that used to be paid to the operator address is
+paid to <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_RewardRecipient">RewardRecipient</a> instead.
+</p><p>
+The operator address is an explicit field of an entry.  For the first rotation of a
+validator it is the address of the old public key, but a later rotation of the same
+validator replaces a key whose address is not the operator address, so the operator
+cannot be derived from the old public key.
+</p><p>
+The block <code>F = ActivationHeight</code> executes the rotation at the very beginning of
+the block (see <a class="xref" href="Nekoyume.Action.ValidatorDelegation.RotateValidatorConsensusKey.html">RotateValidatorConsensusKey</a>),
+so the validator set for the block <code>F + 1</code> already contains the new key.
+</p><p>
+An entry only takes effect in a block of its chain (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsBlockOfEntry_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Libplanet_Crypto_Address_Libplanet_Types_Blocks_BlockCommit_">IsBlockOfEntry(Entry, Address, BlockCommit?)</a>): a
+block mined by its old or new consensus address, or whose last commit is signed by its
+old or new consensus key.  The rotation itself also needs the activation window, so an
+entry of another planet (its height is millions of blocks away) never rotates here.
+The validator set filter (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_GetAllowedConsensusKeys_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_Libplanet_Types_Blocks_BlockCommit_System_Int64_">GetAllowedConsensusKeys(IWorldState, Address, BlockCommit?, long)</a>) has no window,
+though: if the previous block's set has a key of another planet's entry (a set forged
+before the protected range), that entry matches by the last commit and its key is
+allowed too.  This is closed by operation, not by the code: before the plugin range
+the set must be exactly this chain's old key, and right after it exactly the new key.
+Within the window the final state is written over whatever the state has, in every
+block of the chain: a leaked key that can write state before the rotation must not be
+able to make it skip or fail.
+</p><p>
+With an empty table and no rotation summary in the state, the rotation code paths
+behave exactly as before, except one rule that applies whatever the table is, from the
+plugin range that ships this code: the state patch actions cannot write the protected
+accounts (<a class="xref" href="Nekoyume.Module.PatchOperatorModule.html#Nekoyume_Module_PatchOperatorModule_ThrowIfProtectedStateTarget_Libplanet_Crypto_Address_Libplanet_Crypto_Address_">ThrowIfProtectedStateTarget(Address, Address)</a>).
+While the table is not empty, or the summary is written (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsInEffect_Libplanet_Action_State_IWorldState_">IsInEffect(IWorldState)</a>),
+<code>PromoteValidator</code> and <code>ValidatorSetOperate</code> are refused and the validator set
+is filtered to the table's (or the summary's) key.
+</p><p>
+A later table must keep every earlier entry and only add new ones (Validate refuses a
+later rotation whose first rotation is missing): with the table the rules recognize
+the table's addresses only, and without it the summary's single latest entry.
+</p>
+</dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">ConsensusKeyRotation.Entry</a></dt>
+      <dd><p>An entry of the rotation table.</p>
+</dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.PayMaster.html">PayMaster</a></dt>
+      <dd><p>PayMaster is a contract that manages the proxy of mortgage and refund of gas.</p>
+</dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ProposerInfo.html">ProposerInfo</a></dt>
+      <dd></dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ValidatorComparer.html">ValidatorComparer</a></dt>
+      <dd></dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ValidatorDelegatee.html">ValidatorDelegatee</a></dt>
+      <dd></dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ValidatorDelegator.html">ValidatorDelegator</a></dt>
+      <dd></dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ValidatorKeyRotationRecord.html">ValidatorKeyRotationRecord</a></dt>
+      <dd><p>The state recorded for an operator address whose consensus key has been rotated.
+Stored in the <a class="xref" href="Nekoyume.Addresses.html#Nekoyume_Addresses_ValidatorConsensusKeyRotation">ValidatorConsensusKeyRotation</a> account under the
+operator address.</p>
+</dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ValidatorList.html">ValidatorList</a></dt>
+      <dd></dd>
+    </dl>
+    <dl class="jumplist">
+      <dt><a class="xref" href="Nekoyume.ValidatorDelegation.ValidatorRepository.html">ValidatorRepository</a></dt>
+      <dd></dd>
+    </dl>
+
+
+</article>
+
+        <div class="contribution d-print-none">
+        </div>
+
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          <span>Made with <a href="https://dotnet.github.io/docfx">docfx</a></span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

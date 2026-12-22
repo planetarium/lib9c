@@ -1,0 +1,710 @@
+﻿<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>Class ConsensusKeyRotationModule | Lib9c </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="Class ConsensusKeyRotationModule | Lib9c ">
+      
+      <meta name="description" content="Reads and writes the validator consensus key rotation state stored in the  account.  The account has these keys: A new consensus address → the operator address (, an alias).An operator address → its  (), which holds the latest rotation of the operator. → the number of applied rotations (). → the summary of the latest rotation of the chain: one element of the operator, its new public key and its reward recipient.  The leaked patch operator key could write this account before the plugin range that protects it (S).  So only the keys that the rotation can have written are honored: With the table ( not empty): the operators and the new consensus addresses of its entries. Without the table (a later regular release): the operators and the new consensus address of the summary&#39;s single element.  The rotation writes the summary over whatever is there (this entry only), and the account is protected from S, so a forged summary is replaced at F. A value anywhere else is ignored, and every value is read without throwing.">
+      <link rel="icon" href="../favicon.ico">
+      <link rel="stylesheet" href="../public/docfx.min.css">
+      <link rel="stylesheet" href="../public/main.css">
+      <meta name="docfx:navrel" content="../toc.html">
+      <meta name="docfx:tocrel" content="toc.html">
+      
+      <meta name="docfx:rel" content="../">
+      
+      
+      <meta name="docfx:docurl" content="https://github.com/planetarium/lib9c/new/release/1.40.3/apiSpec/new?filename=Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule.md&amp;value=---%0Auid%3A%20Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule%0Asummary%3A%20&#39;*You%20can%20override%20summary%20for%20the%20API%20here%20using%20*MARKDOWN*%20syntax&#39;%0A---%0A%0A*Please%20type%20below%20more%20information%20about%20this%20API%3A*%0A%0A">
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="module" src="./../public/docfx.min.js"></script>
+
+      <script>
+        const theme = localStorage.getItem('theme') || 'auto'
+        document.documentElement.setAttribute('data-bs-theme', theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme)
+      </script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="" data-yaml-mime="ManagedReference">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../index.html">
+            <img id="logo" class="svg" src="../logo.svg" alt="Lib9c">
+            Lib9c
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled="" placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule">
+
+
+
+  <h1 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule" class="text-break">
+Class ConsensusKeyRotationModule  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L47"><i class="bi bi-code-slash"></i></a>
+  </h1>
+
+  <div class="facts text-secondary">
+    <dl><dt>Namespace</dt><dd><a class="xref" href="Nekoyume.html">Nekoyume</a>.<a class="xref" href="Nekoyume.Module.html">Module</a>.<a class="xref" href="Nekoyume.Module.ValidatorDelegation.html">ValidatorDelegation</a></dd></dl>
+  <dl><dt>Assembly</dt><dd>Lib9c.dll</dd></dl>
+  </div>
+
+  <div class="markdown summary"><p>Reads and writes the validator consensus key rotation state stored in the
+<a class="xref" href="Nekoyume.Addresses.html#Nekoyume_Addresses_ValidatorConsensusKeyRotation">ValidatorConsensusKeyRotation</a> account.</p>
+<p>
+The account has these keys:
+<ul><li>A new consensus address → the operator address
+(<span class="xref">Bencodex.Types.Binary</span>, an alias).</li><li>An operator address → its
+<a class="xref" href="Nekoyume.ValidatorDelegation.ValidatorKeyRotationRecord.html">ValidatorKeyRotationRecord</a> (<span class="xref">Bencodex.Types.List</span>), which holds the latest
+rotation of the operator.</li><li><a class="xref" href="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.html#Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_RotationCountKey">RotationCountKey</a> → the number of applied rotations
+(<span class="xref">Bencodex.Types.Integer</span>).</li><li><a class="xref" href="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.html#Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_SummaryKey">SummaryKey</a> → the summary of the latest rotation of the
+chain: one element of the operator, its new public key and its reward recipient.
+</li></ul><p>
+The leaked patch operator key could write this account before the plugin range that
+protects it (S).  So only the keys that the rotation can have written are honored:
+<ul><li>With the table (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entries">Entries</a> not
+empty): the operators and the new consensus addresses of its entries.
+</li><li>Without the table (a later regular release): the operators and the
+new consensus address of the summary's single element.  The rotation writes the summary
+over whatever is there (this entry only), and the account is protected from S, so a
+forged summary is replaced at F.</li></ul>
+A value anywhere else is ignored, and every value is read without throwing.
+
+</div>
+  <div class="markdown conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static class ConsensusKeyRotationModule</code></pre>
+  </div>
+
+
+
+
+  <dl class="typelist inheritance">
+    <dt>Inheritance</dt>
+    <dd>
+      <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+      <div><span class="xref">ConsensusKeyRotationModule</span></div>
+    </dd>
+  </dl>
+
+
+
+  <dl class="typelist inheritedMembers">
+    <dt>Inherited Members</dt>
+    <dd>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </dd></dl>
+
+
+
+
+
+
+  <h2 class="section" id="fields">Fields
+</h2>
+
+
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_RotationCountKey" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.RotationCountKey">
+  RotationCountKey
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L52"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The key in the rotation account that holds the number of applied rotations.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static readonly Address RotationCountKey</code></pre>
+  </div>
+
+
+
+
+  <h4 class="section">Field Value</h4>
+  <dl class="parameters">
+    <dt><span class="xref">Address</span></dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_SummaryKey" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.SummaryKey">
+  SummaryKey
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L57"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The key in the rotation account that holds the summary of the applied rotations.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static readonly Address SummaryKey</code></pre>
+  </div>
+
+
+
+
+  <h4 class="section">Field Value</h4>
+  <dl class="parameters">
+    <dt><span class="xref">Address</span></dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+  <h2 class="section" id="methods">Methods
+</h2>
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_GetSummary_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.GetSummary*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_GetSummary_Libplanet_Action_State_IWorldState_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.GetSummary(Libplanet.Action.State.IWorldState)">
+  GetSummary(IWorldState)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L205"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Gets the summary of the applied rotations: for each rotated operator, its new public
+key and its reward recipient.  A malformed summary (or element) reads as empty.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IReadOnlyList&lt;(Address Operator, PublicKey NewPublicKey, Address RewardRecipient)&gt; GetSummary(this IWorldState worldState)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;(<span class="xref">Address</span> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetuple-libplanet.crypto.address,libplanet.crypto.publickey,libplanet.crypto.address-.operator">Operator</a>, <span class="xref">PublicKey</span> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetuple-libplanet.crypto.address,libplanet.crypto.publickey,libplanet.crypto.address-.newpublickey">NewPublicKey</a>, <span class="xref">Address</span> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetuple-libplanet.crypto.address,libplanet.crypto.publickey,libplanet.crypto.address-.rewardrecipient">RewardRecipient</a>)&gt;</dt>
+    <dd><p>The summary elements.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_GetValidatorRewardRecipient_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.GetValidatorRewardRecipient*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_GetValidatorRewardRecipient_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.GetValidatorRewardRecipient(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address)">
+  GetValidatorRewardRecipient(IWorldState, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L99"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns the address that must receive the rewards of the given operator.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static Address GetValidatorRewardRecipient(this IWorldState worldState, Address operatorAddress)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+    <dt><code>operatorAddress</code> <span class="xref">Address</span></dt>
+    <dd><p>The operator address of a validator.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><span class="xref">Address</span></dt>
+    <dd><p>The reward recipient of the rotation record if the operator has rotated
+its consensus key; otherwise <code class="paramref">operatorAddress</code> itself.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_HasAnyValidatorKeyRotation_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.HasAnyValidatorKeyRotation*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_HasAnyValidatorKeyRotation_Libplanet_Action_State_IWorldState_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.HasAnyValidatorKeyRotation(Libplanet.Action.State.IWorldState)">
+  HasAnyValidatorKeyRotation(IWorldState)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L196"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if at least one rotation has been applied.  A count
+out of range or of a wrong type reads as zero.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool HasAnyValidatorKeyRotation(this IWorldState worldState)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if any rotation has been applied.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_IsRevokedValidatorOperator_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.IsRevokedValidatorOperator*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_IsRevokedValidatorOperator_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.IsRevokedValidatorOperator(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address)">
+  IsRevokedValidatorOperator(IWorldState, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L150"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the given address is the operator address of a
+validator whose old consensus key has been revoked.  The address is also the address
+of the revoked consensus key.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsRevokedValidatorOperator(this IWorldState worldState, Address address)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+    <dt><code>address</code> <span class="xref">Address</span></dt>
+    <dd><p>The address to check.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the address is revoked.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_IsRotatedOutConsensusAddress_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.IsRotatedOutConsensusAddress*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_IsRotatedOutConsensusAddress_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.IsRotatedOutConsensusAddress(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address)">
+  IsRotatedOutConsensusAddress(IWorldState, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L164"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the given consensus address belongs to a rotated
+validator but is not the address of its current consensus key, i.e. the address of a
+rotated-out key.  An infraction (null vote or duplicate vote evidence) made with such
+a key must not punish the operator.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsRotatedOutConsensusAddress(this IWorldState worldState, Address consensusAddress)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+    <dt><code>consensusAddress</code> <span class="xref">Address</span></dt>
+    <dd><p>The address of the consensus key of the infraction.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the key has been rotated out.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_IsValidatorKeyRotationAddress_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.IsValidatorKeyRotationAddress*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_IsValidatorKeyRotationAddress_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.IsValidatorKeyRotationAddress(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address)">
+  IsValidatorKeyRotationAddress(IWorldState, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L180"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the given address appears in the rotation state,
+either as a rotated operator or as a new consensus address (recognized ones only).</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsValidatorKeyRotationAddress(this IWorldState worldState, Address address)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+    <dt><code>address</code> <span class="xref">Address</span></dt>
+    <dd><p>The address to check.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the address appears in the rotation state.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_ResolveValidatorOperator_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.ResolveValidatorOperator*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_ResolveValidatorOperator_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.ResolveValidatorOperator(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address)">
+  ResolveValidatorOperator(IWorldState, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L71"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Resolves a consensus address (the address of a vote's or a block's public key)
+to the operator address of the validator.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static Address ResolveValidatorOperator(this IWorldState worldState, Address consensusAddress)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+    <dt><code>consensusAddress</code> <span class="xref">Address</span></dt>
+    <dd><p>The consensus address.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><span class="xref">Address</span></dt>
+    <dd><p>The operator address if the consensus address is a rotated one; otherwise
+<code class="paramref">consensusAddress</code> itself.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_SetValidatorKeyRotation_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.SetValidatorKeyRotation*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_SetValidatorKeyRotation_Libplanet_Action_State_IWorld_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_System_Int64_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.SetValidatorKeyRotation(Libplanet.Action.State.IWorld,Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry,System.Int64)">
+  SetValidatorKeyRotation(IWorld, Entry, long)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L289"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Records a rotation: the alias from the new consensus address to the operator, the
+record of the operator, the rotation count and the summary.  A later rotation of an
+operator replaces its record and its summary element and adds the alias of its new
+consensus address; the alias of the previous key stays, so its last commit is still
+resolved.</p>
+<p>
+Everything is written over whatever is there and nothing it reads can throw: any
+conflicting or malformed value could only have been written beforehand by a leaked
+key, and failing would let that key stop the rotation.
+</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IWorld SetValidatorKeyRotation(this IWorld world, ConsensusKeyRotation.Entry entry, long height)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>world</code> <span class="xref">IWorld</span></dt>
+    <dd><p>The world.</p>
+</dd>
+    <dt><code>entry</code> <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html">ConsensusKeyRotation</a>.<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">Entry</a></dt>
+    <dd><p>The rotation entry.</p>
+</dd>
+    <dt><code>height</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></dt>
+    <dd><p>The height of the block that executes the rotation.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><span class="xref">IWorld</span></dt>
+    <dd><p>The world with the rotation recorded.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_ThrowIfValidatorKeyRotationAddress_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.ThrowIfValidatorKeyRotationAddress*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_ThrowIfValidatorKeyRotationAddress_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.ThrowIfValidatorKeyRotationAddress(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address)">
+  ThrowIfValidatorKeyRotationAddress(IWorldState, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L262"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Throws if the given signer is a rotated operator address or a new consensus
+address.  Validator operator actions must not be signed by either of them.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static void ThrowIfValidatorKeyRotationAddress(this IWorldState worldState, Address signer)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+    <dt><code>signer</code> <span class="xref">Address</span></dt>
+    <dd><p>The signer of the action.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></dt>
+    <dd><p>Thrown when the signer is a rotated
+address.</p>
+</dd>
+  </dl>
+
+
+
+  <a id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_TryGetValidatorKeyRotationRecord_" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.TryGetValidatorKeyRotationRecord*"></a>
+
+  <h3 id="Nekoyume_Module_ValidatorDelegation_ConsensusKeyRotationModule_TryGetValidatorKeyRotationRecord_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_Nekoyume_ValidatorDelegation_ValidatorKeyRotationRecord__" data-uid="Nekoyume.Module.ValidatorDelegation.ConsensusKeyRotationModule.TryGetValidatorKeyRotationRecord(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address,Nekoyume.ValidatorDelegation.ValidatorKeyRotationRecord@)">
+  TryGetValidatorKeyRotationRecord(IWorldState, Address, out ValidatorKeyRotationRecord)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L113"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Tries to get the rotation record of the given operator.  Only the record of a
+recognized operator is read; a malformed one reads as none.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool TryGetValidatorKeyRotationRecord(this IWorldState worldState, Address operatorAddress, out ValidatorKeyRotationRecord record)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>worldState</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The world state.</p>
+</dd>
+    <dt><code>operatorAddress</code> <span class="xref">Address</span></dt>
+    <dd><p>The operator address.</p>
+</dd>
+    <dt><code>record</code> <a class="xref" href="Nekoyume.ValidatorDelegation.ValidatorKeyRotationRecord.html">ValidatorKeyRotationRecord</a></dt>
+    <dd><p>The rotation record if exists.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the record exists.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+
+</article>
+
+        <div class="contribution d-print-none">
+          <a href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/Module/ValidatorDelegation/ConsensusKeyRotationModule.cs/#L47" class="edit-link">Edit this page</a>
+        </div>
+
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          <span>Made with <a href="https://dotnet.github.io/docfx">docfx</a></span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

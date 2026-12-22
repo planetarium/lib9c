@@ -1,0 +1,817 @@
+﻿<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>Class ConsensusKeyRotation | Lib9c </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="Class ConsensusKeyRotation | Lib9c ">
+      
+      <meta name="description" content="The static table of validator consensus key rotations (hard fork).  Each  replaces the consensus public key of a validator whose key has been compromised () with a new one () at . The validator keeps its operator address () and its whole delegation ledger, while every reward that used to be paid to the operator address is paid to  instead.  The operator address is an explicit field of an entry.  For the first rotation of a validator it is the address of the old public key, but a later rotation of the same validator replaces a key whose address is not the operator address, so the operator cannot be derived from the old public key.  The block F = ActivationHeight executes the rotation at the very beginning of the block (see ), so the validator set for the block F + 1 already contains the new key.  An entry only takes effect in a block of its chain (): a block mined by its old or new consensus address, or whose last commit is signed by its old or new consensus key.  The rotation itself also needs the activation window, so an entry of another planet (its height is millions of blocks away) never rotates here. The validator set filter () has no window, though: if the previous block&#39;s set has a key of another planet&#39;s entry (a set forged before the protected range), that entry matches by the last commit and its key is allowed too.  This is closed by operation, not by the code: before the plugin range the set must be exactly this chain&#39;s old key, and right after it exactly the new key. Within the window the final state is written over whatever the state has, in every block of the chain: a leaked key that can write state before the rotation must not be able to make it skip or fail.  With an empty table and no rotation summary in the state, the rotation code paths behave exactly as before, except one rule that applies whatever the table is, from the plugin range that ships this code: the state patch actions cannot write the protected accounts (). While the table is not empty, or the summary is written (), PromoteValidator and ValidatorSetOperate are refused and the validator set is filtered to the table&#39;s (or the summary&#39;s) key.  A later table must keep every earlier entry and only add new ones (Validate refuses a later rotation whose first rotation is missing): with the table the rules recognize the table&#39;s addresses only, and without it the summary&#39;s single latest entry.">
+      <link rel="icon" href="../favicon.ico">
+      <link rel="stylesheet" href="../public/docfx.min.css">
+      <link rel="stylesheet" href="../public/main.css">
+      <meta name="docfx:navrel" content="../toc.html">
+      <meta name="docfx:tocrel" content="toc.html">
+      
+      <meta name="docfx:rel" content="../">
+      
+      
+      <meta name="docfx:docurl" content="https://github.com/planetarium/lib9c/new/release/1.40.3/apiSpec/new?filename=Nekoyume_ValidatorDelegation_ConsensusKeyRotation.md&amp;value=---%0Auid%3A%20Nekoyume.ValidatorDelegation.ConsensusKeyRotation%0Asummary%3A%20&#39;*You%20can%20override%20summary%20for%20the%20API%20here%20using%20*MARKDOWN*%20syntax&#39;%0A---%0A%0A*Please%20type%20below%20more%20information%20about%20this%20API%3A*%0A%0A">
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="module" src="./../public/docfx.min.js"></script>
+
+      <script>
+        const theme = localStorage.getItem('theme') || 'auto'
+        document.documentElement.setAttribute('data-bs-theme', theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme)
+      </script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="" data-yaml-mime="ManagedReference">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../index.html">
+            <img id="logo" class="svg" src="../logo.svg" alt="Lib9c">
+            Lib9c
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled="" placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation">
+
+
+
+  <h1 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation" class="text-break">
+Class ConsensusKeyRotation  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L65"><i class="bi bi-code-slash"></i></a>
+  </h1>
+
+  <div class="facts text-secondary">
+    <dl><dt>Namespace</dt><dd><a class="xref" href="Nekoyume.html">Nekoyume</a>.<a class="xref" href="Nekoyume.ValidatorDelegation.html">ValidatorDelegation</a></dd></dl>
+  <dl><dt>Assembly</dt><dd>Lib9c.dll</dd></dl>
+  </div>
+
+  <div class="markdown summary"><p>The static table of validator consensus key rotations (hard fork).</p>
+<p>
+Each <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">ConsensusKeyRotation.Entry</a> replaces the consensus public key of a validator whose key
+has been compromised (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_OldPublicKey">OldPublicKey</a>) with a new one
+(<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_NewPublicKey">NewPublicKey</a>) at <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_ActivationHeight">ActivationHeight</a>.
+The validator keeps its operator address (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Operator">Operator</a>) and its whole
+delegation ledger, while every reward that used to be paid to the operator address is
+paid to <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_RewardRecipient">RewardRecipient</a> instead.
+</p><p>
+The operator address is an explicit field of an entry.  For the first rotation of a
+validator it is the address of the old public key, but a later rotation of the same
+validator replaces a key whose address is not the operator address, so the operator
+cannot be derived from the old public key.
+</p><p>
+The block <code>F = ActivationHeight</code> executes the rotation at the very beginning of
+the block (see <a class="xref" href="Nekoyume.Action.ValidatorDelegation.RotateValidatorConsensusKey.html">RotateValidatorConsensusKey</a>),
+so the validator set for the block <code>F + 1</code> already contains the new key.
+</p><p>
+An entry only takes effect in a block of its chain (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsBlockOfEntry_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Libplanet_Crypto_Address_Libplanet_Types_Blocks_BlockCommit_">IsBlockOfEntry(Entry, Address, BlockCommit?)</a>): a
+block mined by its old or new consensus address, or whose last commit is signed by its
+old or new consensus key.  The rotation itself also needs the activation window, so an
+entry of another planet (its height is millions of blocks away) never rotates here.
+The validator set filter (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_GetAllowedConsensusKeys_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_Libplanet_Types_Blocks_BlockCommit_System_Int64_">GetAllowedConsensusKeys(IWorldState, Address, BlockCommit?, long)</a>) has no window,
+though: if the previous block's set has a key of another planet's entry (a set forged
+before the protected range), that entry matches by the last commit and its key is
+allowed too.  This is closed by operation, not by the code: before the plugin range
+the set must be exactly this chain's old key, and right after it exactly the new key.
+Within the window the final state is written over whatever the state has, in every
+block of the chain: a leaked key that can write state before the rotation must not be
+able to make it skip or fail.
+</p><p>
+With an empty table and no rotation summary in the state, the rotation code paths
+behave exactly as before, except one rule that applies whatever the table is, from the
+plugin range that ships this code: the state patch actions cannot write the protected
+accounts (<a class="xref" href="Nekoyume.Module.PatchOperatorModule.html#Nekoyume_Module_PatchOperatorModule_ThrowIfProtectedStateTarget_Libplanet_Crypto_Address_Libplanet_Crypto_Address_">ThrowIfProtectedStateTarget(Address, Address)</a>).
+While the table is not empty, or the summary is written (<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsInEffect_Libplanet_Action_State_IWorldState_">IsInEffect(IWorldState)</a>),
+<code>PromoteValidator</code> and <code>ValidatorSetOperate</code> are refused and the validator set
+is filtered to the table's (or the summary's) key.
+</p><p>
+A later table must keep every earlier entry and only add new ones (Validate refuses a
+later rotation whose first rotation is missing): with the table the rules recognize
+the table's addresses only, and without it the summary's single latest entry.
+</p>
+</div>
+  <div class="markdown conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static class ConsensusKeyRotation</code></pre>
+  </div>
+
+
+
+
+  <dl class="typelist inheritance">
+    <dt>Inheritance</dt>
+    <dd>
+      <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+      <div><span class="xref">ConsensusKeyRotation</span></div>
+    </dd>
+  </dl>
+
+
+
+  <dl class="typelist inheritedMembers">
+    <dt>Inherited Members</dt>
+    <dd>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </dd></dl>
+
+
+
+
+
+
+  <h2 class="section" id="fields">Fields
+</h2>
+
+
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_ActivationWindow" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.ActivationWindow">
+  ActivationWindow
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L74"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The number of blocks after <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_ActivationHeight">ActivationHeight</a> during which the
+rotation may still be applied (retried).  Outside
+[<code>ActivationHeight</code>, <code>ActivationHeight + ActivationWindow</code>] an entry does
+nothing, so an entry that reaches a network whose height is already far beyond the
+activation height does not fire there.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public const long ActivationWindow = 3600</code></pre>
+  </div>
+
+
+
+
+  <h4 class="section">Field Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+  <h2 class="section" id="properties">Properties
+</h2>
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entries_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entries*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entries" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entries">
+  Entries
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L120"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The rotation entries in effect.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IReadOnlyList&lt;ConsensusKeyRotation.Entry&gt; Entries { get; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html">ConsensusKeyRotation</a>.<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">Entry</a>&gt;</dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
+
+  <h2 class="section" id="methods">Methods
+</h2>
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Check_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Check*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Check_System_Collections_Generic_IReadOnlyCollection_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry__" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Check(System.Collections.Generic.IReadOnlyCollection{Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry})">
+  Check(IReadOnlyCollection&lt;Entry&gt;)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L359"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Checks the given entries without throwing.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static string? Check(IReadOnlyCollection&lt;ConsensusKeyRotation.Entry&gt; entries)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>entries</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1">IReadOnlyCollection</a>&lt;<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html">ConsensusKeyRotation</a>.<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">Entry</a>&gt;</dt>
+    <dd><p>The entries to check.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></dt>
+    <dd><p>The problem, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> if the entries are consistent.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_CheckDefaultTable_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.CheckDefaultTable*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_CheckDefaultTable" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.CheckDefaultTable">
+  CheckDefaultTable()
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L351"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Checks the built-in table without throwing, so that a node can report a broken table
+loudly at start-up (see <code>BlockPolicySource</code>) instead of failing on it.</p>
+<p>
+The table is not validated in the type initializer on purpose: a type initialization
+failure would make every use of this class throw (the rotation action in every
+block, the staging of every transaction), turning a wrong table into a stopped node.
+A wrong entry does nothing at worst (its keys never mine or sign), and the release
+checks (<code>ConsensusKeyRotationTableTest</code>, <code>dump-rotation-table.sh --expect</code>)
+are where a wrong table must be caught.
+</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static string? CheckDefaultTable()</code></pre>
+  </div>
+
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></dt>
+    <dd><p>The problem of the built-in table, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> if it is
+consistent.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_GetAllowedConsensusKeys_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.GetAllowedConsensusKeys*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_GetAllowedConsensusKeys_Libplanet_Action_State_IWorldState_Libplanet_Crypto_Address_Libplanet_Types_Blocks_BlockCommit_System_Int64_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.GetAllowedConsensusKeys(Libplanet.Action.State.IWorldState,Libplanet.Crypto.Address,Libplanet.Types.Blocks.BlockCommit,System.Int64)">
+  GetAllowedConsensusKeys(IWorldState, Address, BlockCommit?, long)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L244"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The consensus keys that may be in the validator set of the block after
+<code class="paramref">blockIndex</code> (written by <code>UpdateValidators</code> at its end), or
+<a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> not to filter.</p>
+<ul><li>With the table: for each operator with an entry of this chain
+(<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsBlockOfEntry_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Libplanet_Crypto_Address_Libplanet_Types_Blocks_BlockCommit_">IsBlockOfEntry(Entry, Address, BlockCommit?)</a>: the block's miner or a signer of its last commit),
+the old key of its first entry before that entry's height, and
+the new key of its latest entry from that height.</li><li>Without the table (a later release): the new key of the summary's
+single element written by the rotation, if any.</li></ul>
+The mainnet planets have one validator each, so this keeps a validator planted or
+hidden by a leaked state-writing key out of the set for good.
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static ISet&lt;PublicKey&gt;? GetAllowedConsensusKeys(IWorldState state, Address miner, BlockCommit? lastCommit, long blockIndex)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>state</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The state the block is evaluated on.</p>
+</dd>
+    <dt><code>miner</code> <span class="xref">Address</span></dt>
+    <dd><p>The miner of the block.</p>
+</dd>
+    <dt><code>lastCommit</code> <span class="xref">BlockCommit</span></dt>
+    <dd><p>The last commit of the block, if any.</p>
+</dd>
+    <dt><code>blockIndex</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></dt>
+    <dd><p>The block index.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.iset-1">ISet</a>&lt;<span class="xref">PublicKey</span>&gt;</dt>
+    <dd><p>The allowed keys, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_GetLastCommitSigners_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.GetLastCommitSigners*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_GetLastCommitSigners_Libplanet_Types_Blocks_BlockCommit_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.GetLastCommitSigners(Libplanet.Types.Blocks.BlockCommit)">
+  GetLastCommitSigners(BlockCommit?)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L204"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>The consensus public keys that signed <code class="paramref">lastCommit</code>: the validators
+of its pre-commit votes.  A vote of another flag (a validator that did not answer)
+is not a signature.  Empty if there is no last commit (the genesis block and the
+block after it, or a PoW block).</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IEnumerable&lt;PublicKey&gt; GetLastCommitSigners(BlockCommit? lastCommit)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>lastCommit</code> <span class="xref">BlockCommit</span></dt>
+    <dd><p>The last commit of a block, if any.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<span class="xref">PublicKey</span>&gt;</dt>
+    <dd><p>The signers' consensus public keys.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsBlockOfEntry_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsBlockOfEntry*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsBlockOfEntry_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Libplanet_Crypto_Address_Libplanet_Types_Blocks_BlockCommit_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsBlockOfEntry(Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry,Libplanet.Crypto.Address,Libplanet.Types.Blocks.BlockCommit)">
+  IsBlockOfEntry(Entry, Address, BlockCommit?)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L191"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if a block belongs to the chain of
+<code class="paramref">entry</code>: its miner is the entry's old or new consensus address
+(<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsMinerOfEntry_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Libplanet_Crypto_Address_">IsMinerOfEntry(Entry, Address)</a>), or one of the signers of its last commit
+(<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_GetLastCommitSigners_Libplanet_Types_Blocks_BlockCommit_">GetLastCommitSigners(BlockCommit?)</a>) is the entry's old or new public key.</p>
+<p>
+The last commit is what identifies the chain against a leaked old key: libplanet
+verifies a block's last commit against the validator set of the previous block, so
+on a chain whose set is the entry's key, every block after the first carries a last
+commit signed by that key whoever its miner is.  Neither a state-writing key nor a
+proposer outside the set can forge it.
+</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsBlockOfEntry(ConsensusKeyRotation.Entry entry, Address miner, BlockCommit? lastCommit)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>entry</code> <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html">ConsensusKeyRotation</a>.<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">Entry</a></dt>
+    <dd><p>The rotation entry.</p>
+</dd>
+    <dt><code>miner</code> <span class="xref">Address</span></dt>
+    <dd><p>The miner of the block.</p>
+</dd>
+    <dt><code>lastCommit</code> <span class="xref">BlockCommit</span></dt>
+    <dd><p>The last commit of the block, if any.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the block belongs to the entry's chain.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsInActivationWindow_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsInActivationWindow*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsInActivationWindow_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_System_Int64_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsInActivationWindow(Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry,System.Int64)">
+  IsInActivationWindow(Entry, long)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L153"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if <code class="paramref">blockIndex</code> is within the
+activation window of <code class="paramref">entry</code>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsInActivationWindow(ConsensusKeyRotation.Entry entry, long blockIndex)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>entry</code> <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html">ConsensusKeyRotation</a>.<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">Entry</a></dt>
+    <dd><p>The rotation entry.</p>
+</dd>
+    <dt><code>blockIndex</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></dt>
+    <dd><p>The block index.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the rotation may be applied at the block.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsInEffect_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsInEffect*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsInEffect_Libplanet_Action_State_IWorldState_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsInEffect(Libplanet.Action.State.IWorldState)">
+  IsInEffect(IWorldState)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L219"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the hard fork's validator rules are in effect on
+the chain of <code class="paramref">state</code>: the table is not empty, or (a later release
+without the table) the rotation summary is written.  Then no validator can be added
+(<code>PromoteValidator</code>, <code>ValidatorSetOperate</code>) and the set is filtered.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsInEffect(IWorldState state)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>state</code> <span class="xref">IWorldState</span></dt>
+    <dd><p>The state.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the rules are in effect.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsMinerOfEntry_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsMinerOfEntry*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsMinerOfEntry_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Libplanet_Crypto_Address_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsMinerOfEntry(Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry,Libplanet.Crypto.Address)">
+  IsMinerOfEntry(Entry, Address)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L171"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if <code class="paramref">miner</code> is the entry's old
+consensus address (the proposer up to the rotation) or new one (after it).</p>
+<p>
+The miner alone does not tell the chain of a block: <code>BlockChain.Append</code> checks
+the voting power of a block's commit but not whether its proposer is in the validator
+set, so the old key can commit a block whose miner is any key.  Use
+<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html#Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsBlockOfEntry_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry_Libplanet_Crypto_Address_Libplanet_Types_Blocks_BlockCommit_">IsBlockOfEntry(Entry, Address, BlockCommit?)</a>, which also reads the block's last commit.
+</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsMinerOfEntry(ConsensusKeyRotation.Entry entry, Address miner)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>entry</code> <a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html">ConsensusKeyRotation</a>.<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">Entry</a></dt>
+    <dd><p>The rotation entry.</p>
+</dd>
+    <dt><code>miner</code> <span class="xref">Address</span></dt>
+    <dd><p>The miner of the block.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the miner is a consensus address of the entry.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsScheduledOperator_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsScheduledOperator*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsScheduledOperator_Libplanet_Crypto_Address_System_Int64_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsScheduledOperator(Libplanet.Crypto.Address,System.Int64)">
+  IsScheduledOperator(Address, long)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L333"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if <code class="paramref">signer</code> is the operator of an
+entry whose activation height is <code class="paramref">blockIndex</code> or lower, without
+checking the state.  A fallback of the staging rule when the state cannot be read;
+<b>not a block validity rule</b>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsScheduledOperator(Address signer, long blockIndex)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>signer</code> <span class="xref">Address</span></dt>
+    <dd><p>The signer of the transaction.</p>
+</dd>
+    <dt><code>blockIndex</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></dt>
+    <dd><p>The index of the block that would include the
+transaction.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the table schedules the signer's revocation.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsScheduledRevokedSigner_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsScheduledRevokedSigner*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_IsScheduledRevokedSigner_Libplanet_Crypto_Address_System_Int64_System_Func_Libplanet_Action_State_IWorldState__" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.IsScheduledRevokedSigner(Libplanet.Crypto.Address,System.Int64,System.Func{Libplanet.Action.State.IWorldState})">
+  IsScheduledRevokedSigner(Address, long, Func&lt;IWorldState&gt;)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L301"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if <code class="paramref">signer</code> is the operator of an
+entry whose activation height is <code class="paramref">blockIndex</code> or lower, and the
+operator is a validator of this chain (its delegatee in
+<code class="paramref">state</code> has the old or the new public key of the entry).</p>
+<p><b>This is not a block validity rule.</b>  It only decides what a node stages and
+proposes (<code>NCStagePolicy</code>), so that the proposer of the activation block itself
+does not include a transaction of the operator.  Block validity uses the rotation
+record in the state instead (see <code>ConsensusKeyRotationPolicy</code>), because the
+static table does not tell whether the rotation has actually been applied: a node
+with this table must not reject a block that was valid when it was made.
+</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool IsScheduledRevokedSigner(Address signer, long blockIndex, Func&lt;IWorldState&gt; state)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>signer</code> <span class="xref">Address</span></dt>
+    <dd><p>The signer of the transaction.</p>
+</dd>
+    <dt><code>blockIndex</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></dt>
+    <dd><p>The index of the block that would include the
+transaction.</p>
+</dd>
+    <dt><code>state</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<span class="xref">IWorldState</span>&gt;</dt>
+    <dd><p>A recent state of the chain.  It is read only when the signer
+and the height match an entry.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the node should not stage or propose a transaction
+of the signer.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+
+  <a id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Validate_" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Validate*"></a>
+
+  <h3 id="Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Validate_System_Collections_Generic_IReadOnlyCollection_Nekoyume_ValidatorDelegation_ConsensusKeyRotation_Entry__" data-uid="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Validate(System.Collections.Generic.IReadOnlyCollection{Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry})">
+  Validate(IReadOnlyCollection&lt;Entry&gt;)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L384"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+  <div class="markdown level1 summary"><p>Checks the consistency of the given entries.</p>
+<p>
+The entries of one operator form a chain ordered by the activation height: each
+later entry starts from the new public key of the previous one, and the activation
+windows do not overlap.  The first entry replaces the key of the operator address.  Every public key of every chain is distinct, every operator
+and new consensus address is distinct, and a reward recipient is none of them.
+</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static void Validate(IReadOnlyCollection&lt;ConsensusKeyRotation.Entry&gt; entries)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>entries</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1">IReadOnlyCollection</a>&lt;<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.html">ConsensusKeyRotation</a>.<a class="xref" href="Nekoyume.ValidatorDelegation.ConsensusKeyRotation.Entry.html">Entry</a>&gt;</dt>
+    <dd><p>The entries to check.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></dt>
+    <dd><p>Thrown when the entries are not consistent.</p>
+</dd>
+  </dl>
+
+
+
+
+</article>
+
+        <div class="contribution d-print-none">
+          <a href="https://github.com/planetarium/lib9c/blob/release/1.40.3/Lib9c/ValidatorDelegation/ConsensusKeyRotation.cs/#L65" class="edit-link">Edit this page</a>
+        </div>
+
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          <span>Made with <a href="https://dotnet.github.io/docfx">docfx</a></span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
