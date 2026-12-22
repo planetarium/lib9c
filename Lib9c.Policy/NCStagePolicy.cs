@@ -13,6 +13,9 @@ namespace Nekoyume.Blockchain
     using Libplanet.Types.Tx;
     using Nekoyume.Blockchain.Policy;
 
+    /// <summary>
+    /// The stage policy of Nine Chronicles, which filters transactions before they are staged.
+    /// </summary>
     public class NCStagePolicy : IStagePolicy
     {
         private readonly VolatileStagePolicy _impl;
@@ -112,6 +115,12 @@ namespace Nekoyume.Blockchain
             }
         }
 
+        /// <summary>
+        /// Stages a transaction unless the policy refuses it.
+        /// </summary>
+        /// <param name="blockChain">The chain to stage the transaction to.</param>
+        /// <param name="transaction">The transaction to stage.</param>
+        /// <returns><see langword="true"/> if the transaction is staged.</returns>
         public bool Stage(BlockChain blockChain, Transaction transaction)
         {
             // Do not stage a transaction of a revoked validator operator, nor of an operator

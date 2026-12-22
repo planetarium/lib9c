@@ -110,6 +110,9 @@ namespace Nekoyume.Delegation
                 DelegatorAddress,
                 DelegatorAccountAddress);
 
+        /// <summary>
+        /// The address that holds the delegated assets of this delegator.
+        /// </summary>
         public Address DelegationPoolAddress { get; }
 
         /// <summary>

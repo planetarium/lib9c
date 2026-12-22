@@ -60,6 +60,7 @@ namespace Nekoyume.Action.ValidatorDelegation
         }
 
         // TODO: Remove this with ExecutePublic when to deliver features to users.
+        /// <inheritdoc/>
         public override IWorld Execute(IActionContext context)
         {
             // The consensus key rotation hard fork: no new validator while (and after) it is in
