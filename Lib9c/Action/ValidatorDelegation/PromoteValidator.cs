@@ -60,8 +60,21 @@ namespace Nekoyume.Action.ValidatorDelegation
         }
 
         // TODO: Remove this with ExecutePublic when to deliver features to users.
+        /// <inheritdoc/>
         public override IWorld Execute(IActionContext context)
         {
+            // The consensus key rotation hard fork: no new validator while (and after) it is in
+            // effect: with the table, or (a later release without the table) on a chain whose
+            // rotation summary is written.  The mainnet planets have one validator each, and the
+            // leaked patch operator key could otherwise mint guild gold and promote a validator
+            // that outweighs the rotated one.  This also refuses every legitimate promotion on
+            // such a chain until a later release changes it.  With neither, nothing changes.
+            if (ConsensusKeyRotation.IsInEffect(context.PreviousState))
+            {
+                throw new InvalidOperationException(
+                    "No validator can be promoted during the consensus key rotation hard fork.");
+            }
+
             var world = ExecutePublic(context);
             // if (context.Signer != ValidatorConfig.PlanetariumValidatorAddress)
             // {
@@ -75,6 +88,9 @@ namespace Nekoyume.Action.ValidatorDelegation
         public IWorld ExecutePublic(IActionContext context)
         {
             GasTracer.UseGas(1);
+
+            // A rotated operator address or a new consensus address cannot act as an operator.
+            context.PreviousState.ThrowIfValidatorKeyRotationAddress(context.Signer);
 
             var world = context.PreviousState;
 

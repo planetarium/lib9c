@@ -7,6 +7,7 @@ using Libplanet.Action.State;
 using Libplanet.Crypto;
 using Nekoyume.Model.Guild;
 using Nekoyume.Model.State;
+using Nekoyume.Module.ValidatorDelegation;
 using Nekoyume.Module;
 
 namespace Nekoyume.Action
@@ -72,8 +73,10 @@ namespace Nekoyume.Action
             {
                 var random = context.GetRandom();
                 var guildAddr = new Nekoyume.TypedAddress.GuildAddress(random.GenerateAddress());
+                // The miner may be a rotated consensus address; the guild must point to the
+                // validator's operator address, where its delegatee is stored.
                 var guild = new Model.Guild.Guild(guildAddr, planetariumGuildOwner,
-                    context.Miner, repository);
+                    states.ResolveValidatorOperator(context.Miner), repository);
                 repository.SetGuild(guild);
                 repository = repository.JoinGuild(guildAddr, planetariumGuildOwner);
             }

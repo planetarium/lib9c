@@ -4,6 +4,7 @@ using Libplanet.Action;
 using Libplanet.Action.State;
 using Nekoyume.Model.Guild;
 using Nekoyume.Module.Guild;
+using Nekoyume.Module.ValidatorDelegation;
 using Nekoyume.ValidatorDelegation;
 
 namespace Nekoyume.Action.Guild.Migration
@@ -42,6 +43,15 @@ namespace Nekoyume.Action.Guild.Migration
             GasTracer.UseGas(1);
 
             var world = context.PreviousState;
+
+            // After a validator consensus key rotation, activating the planetarium validator
+            // could write an empty validator set later and halt the chain.
+            if (world.HasAnyValidatorKeyRotation())
+            {
+                throw new InvalidOperationException(
+                    "The planetarium validator migration is not allowed after a validator " +
+                    "consensus key rotation.");
+            }
             var guildRepository = new GuildRepository(world, context);
             var guildAddress = guildRepository.GetJoinedGuild(GuildConfig.PlanetariumGuildOwner);
             if (guildAddress is not { } planetariumGuildAddress)

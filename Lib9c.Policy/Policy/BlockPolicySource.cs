@@ -12,6 +12,8 @@ using Libplanet.Types.Tx;
 using Nekoyume.Action;
 using Nekoyume.Action.Loader;
 using Nekoyume.Action.ValidatorDelegation;
+using Nekoyume.ValidatorDelegation;
+using Serilog;
 
 #if UNITY_EDITOR || UNITY_STANDALONE
 using UniRx;
@@ -133,6 +135,7 @@ namespace Nekoyume.Blockchain.Policy
             var data = TestbedHelper.LoadData<TestbedCreateAvatar>("TestbedCreateAvatar");
              return new DebugPolicy();
 #else
+            ReportRotationTableProblem();
             maxTransactionsBytesPolicy = maxTransactionsBytesPolicy
                 ?? MaxTransactionsBytesPolicy.Default;
             minTransactionsPerBlockPolicy = minTransactionsPerBlockPolicy
@@ -155,27 +158,10 @@ namespace Nekoyume.Blockchain.Policy
                     maxTransactionsPerBlockPolicy,
                     maxTransactionsPerSignerPerBlockPolicy);
 
-            // FIXME: Slight inconsistency due to pre-existing delegate.
-            // WARNING: If the block actions in the policyActionsRegistry have been modified,
-            // the constructor of the PluginActionEvaluator must be modified as well.
+            // The policy actions are shared with PluginActionEvaluator through
+            // NCPolicyActions, so the two lists cannot drift apart.
             return new BlockPolicy(
-                policyActionsRegistry: new PolicyActionsRegistry(
-                    beginBlockActions: new IAction[] {
-                        // new SlashValidator(),
-                        new AllocateGuildReward(),
-                        new AllocateReward(),
-                    }.ToImmutableArray(),
-                    endBlockActions: new IAction[] {
-                        new UpdateValidators(),
-                        new RecordProposer(),
-                        new RewardGold(),
-                    }.ToImmutableArray(),
-                    beginTxActions: new IAction[] {
-                        new Mortgage(),
-                    }.ToImmutableArray(),
-                    endTxActions: new IAction[] {
-                        new Reward(), new Refund(),
-                    }.ToImmutableArray()),
+                policyActionsRegistry: NCPolicyActions.CreateRegistry(),
                 blockInterval: BlockInterval,
                 validateNextBlockTx: validateNextBlockTx,
                 validateNextBlock: validateNextBlock,
@@ -184,6 +170,44 @@ namespace Nekoyume.Blockchain.Policy
                 getMaxTransactionsPerBlock: maxTransactionsPerBlockPolicy.Getter,
                 getMaxTransactionsPerSignerPerBlock: maxTransactionsPerSignerPerBlockPolicy.Getter);
 #endif
+        }
+
+        /// <summary>
+        /// Logs an error if the built-in consensus key rotation table or the patch operator
+        /// rotation table is inconsistent or cannot be loaded (e.g. a malformed hex value).
+        /// It never throws: a node must not stop because of it (a table that cannot be loaded
+        /// makes the rotation actions fail and the rules fall back to the rotation summary in
+        /// the state), and the release checks are where a wrong table must be caught.
+        /// </summary>
+        internal static void ReportRotationTableProblem()
+        {
+            try
+            {
+                if (ConsensusKeyRotation.CheckDefaultTable() is { } problem)
+                {
+                    Log.Error(
+                        "[ConsensusKeyRotation] The built-in rotation table is invalid: {Problem}",
+                        problem);
+                }
+            }
+            catch (Exception e)
+            {
+                Log.Error(e, "[ConsensusKeyRotation] The built-in rotation table cannot be loaded.");
+            }
+
+            try
+            {
+                if (PatchOperatorRotation.CheckDefaultTable() is { } problem)
+                {
+                    Log.Error(
+                        "[PatchOperatorRotation] The built-in rotation table is invalid: {Problem}",
+                        problem);
+                }
+            }
+            catch (Exception e)
+            {
+                Log.Error(e, "[PatchOperatorRotation] The built-in rotation table cannot be loaded.");
+            }
         }
 
         // TODO: Remove BlockChain.GetNextWorldState() from below method.
@@ -201,6 +225,18 @@ namespace Nekoyume.Blockchain.Policy
                 return new TxPolicyViolationException(
                     $"Transaction {transaction.Id} has too many actions: " +
                     $"{transaction.Actions?.Count}",
+                    transaction.Id);
+            }
+            else if (ConsensusKeyRotationPolicy.IsRevokedSigner(blockChain, transaction.Signer))
+            {
+                // The operator address of a validator whose consensus key has been rotated
+                // cannot sign transactions from the block after the rotation.  Decided by the
+                // rotation record in the state the block is evaluated on, not by the static
+                // table, so that no block made before the rotation becomes invalid (see
+                // ConsensusKeyRotationPolicy.IsRevokedSigner).
+                return new TxPolicyViolationException(
+                    $"Transaction {transaction.Id} is signed by a revoked validator operator " +
+                    $"{transaction.Signer}.",
                     transaction.Id);
             }
             else if (IsObsolete(transaction, actionLoader, index))

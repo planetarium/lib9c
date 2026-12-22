@@ -11,7 +11,11 @@ namespace Nekoyume.Blockchain
     using Libplanet.Blockchain.Policies;
     using Libplanet.Crypto;
     using Libplanet.Types.Tx;
+    using Nekoyume.Blockchain.Policy;
 
+    /// <summary>
+    /// The stage policy of Nine Chronicles, which filters transactions before they are staged.
+    /// </summary>
     public class NCStagePolicy : IStagePolicy
     {
         private readonly VolatileStagePolicy _impl;
@@ -55,8 +59,24 @@ namespace Nekoyume.Blockchain
             if (filtered)
             {
                 var txsPerSigner = new ConcurrentDictionary<Address, SortedSet<Transaction>>();
+                var revokedSigners = new Dictionary<Address, bool>();
+                var nextState = new ConsensusKeyRotationPolicy.NextStateCache(blockChain);
                 foreach (Transaction tx in _impl.Iterate(blockChain, filtered))
                 {
+                    // A transaction staged before the operator's revocation must not be
+                    // proposed after it either (a local rule, see ShouldNotStage).
+                    if (!revokedSigners.TryGetValue(tx.Signer, out var revoked))
+                    {
+                        revoked = ConsensusKeyRotationPolicy.ShouldNotStage(
+                            blockChain, tx.Signer, nextState);
+                        revokedSigners[tx.Signer] = revoked;
+                    }
+
+                    if (revoked)
+                    {
+                        continue;
+                    }
+
                     if (!txsPerSigner.TryGetValue(tx.Signer, out var s))
                     {
                         txsPerSigner[tx.Signer] = s = new SortedSet<Transaction>(new TxComparer());
@@ -95,8 +115,22 @@ namespace Nekoyume.Blockchain
             }
         }
 
+        /// <summary>
+        /// Stages a transaction unless the policy refuses it.
+        /// </summary>
+        /// <param name="blockChain">The chain to stage the transaction to.</param>
+        /// <param name="transaction">The transaction to stage.</param>
+        /// <returns><see langword="true"/> if the transaction is staged.</returns>
         public bool Stage(BlockChain blockChain, Transaction transaction)
         {
+            // Do not stage a transaction of a revoked validator operator, nor of an operator
+            // whose revocation is scheduled at the next block or earlier.  Checked outside the
+            // try block below so that it is not bypassed on an exception.
+            if (ConsensusKeyRotationPolicy.ShouldNotStage(blockChain, transaction.Signer))
+            {
+                return false;
+            }
+
             try
             {
                 if (_accessControlService?.GetTxQuotaAsync(transaction.Signer).Result is { } acsTxQuota)

@@ -43,6 +43,11 @@ namespace Nekoyume.Action
         /// When the action is signed by this operator, permission check is skipped.
         /// This is a temporary solution until v100340, after which this concept should be eliminated or justified differently.
         /// For any questions about this account, please consult Nine Chronicles Dev team.
+        /// <para>
+        /// This is the initial operator.  The operator in effect is read from the state
+        /// (<see cref="Nekoyume.Module.PatchOperatorModule.GetPatchOperator"/>), which differs
+        /// after a patch operator rotation (<see cref="PatchOperatorRotation"/>).
+        /// </para>
         /// </summary>
         public static readonly Address Operator =
             new Address("3fe3106a3547488e157AED606587580e80375295");
@@ -101,12 +106,15 @@ namespace Nekoyume.Action
             var addressesHex = GetSignerAndOtherAddressesHex(context);
 
 #if !LIB9C_DEV_EXTENSIONS && !UNITY_EDITOR
-            if (ctx.Signer == Operator)
+            // The operator is read from the state: it is PatchTableSheet.Operator until a
+            // patch operator rotation is applied (see PatchOperatorRotation).
+            var patchOperator = ctx.PreviousState.GetPatchOperator();
+            if (ctx.Signer == patchOperator)
             {
                 Log.Information(
                     "Skip CheckPermission since {TxId} had been signed by the operator({Operator}).",
                     context.TxId,
-                    Operator
+                    patchOperator
                 );
             }
             else

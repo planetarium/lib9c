@@ -48,7 +48,8 @@ namespace Lib9c.Tests.Action
             var state = new World(MockUtil.MockModernWorldState)
                 .SetLegacyState(AdminState.Address, adminState.Serialize());
             var action = ValidatorSetOperate.Append(_validator);
-            var nextState = action.Execute(
+            var nextState = ExecuteWithoutTable(
+                action,
                 new ActionContext()
                 {
                     PreviousState = state,
@@ -72,7 +73,8 @@ namespace Lib9c.Tests.Action
             var exc1 = Assert.Throws<PermissionDeniedException>(
                 () =>
                 {
-                    action.Execute(
+                    ExecuteWithoutTable(
+                        action,
                         new ActionContext()
                         {
                             BlockIndex = 5,
@@ -90,7 +92,8 @@ namespace Lib9c.Tests.Action
             var action = ValidatorSetOperate.Append(_validator);
             var exc = Assert.Throws<InvalidOperationException>(
                 () =>
-                    action.Execute(
+                    ExecuteWithoutTable(
+                        action,
                         new ActionContext
                         {
                             PreviousState = _initialState,
@@ -107,7 +110,8 @@ namespace Lib9c.Tests.Action
             var action = ValidatorSetOperate.Update(_validator);
             var exc = Assert.Throws<InvalidOperationException>(
                 () =>
-                    action.Execute(
+                    ExecuteWithoutTable(
+                        action,
                         new ActionContext
                         {
                             PreviousState = state,
@@ -124,7 +128,8 @@ namespace Lib9c.Tests.Action
             var action = ValidatorSetOperate.Remove(_validator);
             var exc = Assert.Throws<InvalidOperationException>(
                 () =>
-                    action.Execute(
+                    ExecuteWithoutTable(
+                        action,
                         new ActionContext
                         {
                             PreviousState = state,
@@ -140,7 +145,8 @@ namespace Lib9c.Tests.Action
             var validatorPubKey = new PrivateKey().PublicKey;
             var validator = new Validator(validatorPubKey, BigInteger.One);
             var action = ValidatorSetOperate.Append(validator);
-            var states = action.Execute(
+            var states = ExecuteWithoutTable(
+                action,
                 new ActionContext
                 {
                     PreviousState = _initialState,
@@ -156,7 +162,8 @@ namespace Lib9c.Tests.Action
         {
             var validator = new Validator(_validator.PublicKey, 10);
             var action = ValidatorSetOperate.Update(validator);
-            var states = action.Execute(
+            var states = ExecuteWithoutTable(
+                action,
                 new ActionContext
                 {
                     PreviousState = _initialState,
@@ -171,7 +178,8 @@ namespace Lib9c.Tests.Action
         public void Remove()
         {
             var action = ValidatorSetOperate.Remove(_validator);
-            var states = action.Execute(
+            var states = ExecuteWithoutTable(
+                action,
                 new ActionContext
                 {
                     PreviousState = _initialState,
@@ -235,5 +243,11 @@ namespace Lib9c.Tests.Action
             Assert.Equal(_validator, deserialized.Operand);
             Assert.Null(deserialized.Error);
         }
+
+        // An ordinary chain: independent of the branch's rotation table (the hard fork refuses
+        // ValidatorSetOperate while the table is not empty; see Round8AttackRegressionTest).
+        private static IWorld ExecuteWithoutTable(ValidatorSetOperate action, ActionContext context)
+            => Lib9c.Tests.ValidatorDelegation.RotationTableScope.WithoutTable(
+                () => action.Execute(context));
     }
 }

@@ -500,7 +500,9 @@ public abstract class GuildTestBase
             fav: gg,
             commissionPercentage: commissionPercentage);
 
-        return promoteValidator.Execute(actionContext);
+        // An ordinary chain set-up: independent of the branch's rotation table.
+        return Lib9c.Tests.ValidatorDelegation.RotationTableScope.WithoutTable(
+            () => promoteValidator.Execute(actionContext));
     }
 
     protected sealed class FungibleAssetValueEqualityComparer

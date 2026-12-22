@@ -7,7 +7,6 @@ using Lib9c.ActionEvaluatorCommonComponents;
 using Libplanet.Store;
 using Nekoyume.Action;
 using Nekoyume.Action.Loader;
-using Nekoyume.Action.ValidatorDelegation;
 
 namespace Lib9c.Plugin
 {
@@ -19,23 +18,8 @@ namespace Lib9c.Plugin
         {
             var stateStore = new TrieStateStore(new WrappedKeyValueStore(keyValueStore));
             _actionEvaluator = new ActionEvaluator(
-                new PolicyActionsRegistry(
-                    beginBlockActions: new IAction[] {
-                        new SlashValidator(),
-                        new AllocateGuildReward(),
-                        new AllocateReward(),
-                    }.ToImmutableArray(),
-                    endBlockActions: new IAction[] {
-                        new UpdateValidators(),
-                        new RecordProposer(),
-                        new RewardGold(),
-                    }.ToImmutableArray(),
-                    beginTxActions: new IAction[] {
-                        new Mortgage(),
-                    }.ToImmutableArray(),
-                    endTxActions: new IAction[] {
-                        new Reward(), new Refund(),
-                    }.ToImmutableArray()),
+                // Shared with BlockPolicySource so that the two lists cannot drift apart.
+                NCPolicyActions.CreateRegistry(),
                 stateStore,
                 new NCActionLoader());
         }

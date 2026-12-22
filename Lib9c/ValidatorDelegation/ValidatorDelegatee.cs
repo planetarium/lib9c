@@ -11,6 +11,7 @@ using Libplanet.Types.Assets;
 using Libplanet.Types.Consensus;
 using Nekoyume.Delegation;
 using Nekoyume.Module;
+using Nekoyume.Module.ValidatorDelegation;
 using Nekoyume.TableData.Stake;
 
 namespace Nekoyume.ValidatorDelegation
@@ -124,8 +125,14 @@ namespace Nekoyume.ValidatorDelegation
 
         IValue IBencodable.Bencoded => Bencoded;
 
-        public PublicKey PublicKey { get; }
+        /// <summary>
+        /// The consensus public key of this validator. Only a consensus key rotation changes it.
+        /// </summary>
+        public PublicKey PublicKey { get; private set; }
 
+        /// <summary>
+        /// Whether this validator is in the active validator set.
+        /// </summary>
         public bool IsActive { get; private set; }
 
         public BigInteger Power => TotalDelegated.RawValue;
@@ -151,7 +158,12 @@ namespace Nekoyume.ValidatorDelegation
 
             if (commission.Sign > 0)
             {
-                repository.TransferAsset(RewardSource, Address, commission);
+                // After a consensus key rotation, the commission goes to the reward recipient
+                // of the operator instead of the operator address itself.
+                repository.TransferAsset(
+                    RewardSource,
+                    repository.World.GetValidatorRewardRecipient(Address),
+                    commission);
             }
 
             if (delegationRewards.Sign > 0)
@@ -193,6 +205,32 @@ namespace Nekoyume.ValidatorDelegation
             CommissionPercentage = percentage;
             CommissionPercentageLastUpdateHeight = height;
         }
+        /// <summary>
+        /// Replaces the consensus public key of this validator, keeping its operator address.
+        /// This bypasses the check that the address equals the address of the public key, and
+        /// must only be used by the consensus key rotation hard fork.
+        /// The commission percentage is reset to <see cref="DefaultCommissionPercentage"/>, and
+        /// jailed or tombstoned status is cleared.
+        /// <para>
+        /// Tombstoned status is cleared on purpose: the only infraction that tombstones a
+        /// validator is a duplicate vote evidence signed by its consensus key, and the key being
+        /// rotated here is a compromised one.  An evidence forged with the compromised key must
+        /// not remove the operator permanently, otherwise a single-validator planet loses its
+        /// only validator.  The slashed amount is not restored.
+        /// </para>
+        /// </summary>
+        /// <param name="newPublicKey">The new consensus public key.</param>
+        /// <param name="height">The height of the block that executes the rotation.</param>
+        internal void RotateConsensusKey(PublicKey newPublicKey, long height)
+        {
+            PublicKey = newPublicKey;
+            CommissionPercentage = DefaultCommissionPercentage;
+            CommissionPercentageLastUpdateHeight = height;
+            Metadata.Jailed = false;
+            Metadata.JailedUntil = -1L;
+            Metadata.Tombstoned = false;
+        }
+
         public new void Unjail(long height)
         {
             ValidatorRepository repository = Repository;
@@ -261,6 +299,15 @@ namespace Nekoyume.ValidatorDelegation
             else
             {
                 repository.SetValidatorList(repository.GetValidatorList().SetValidator(Validator));
+            }
+
+            // A validator whose consensus key has been rotated is not jailed for a low
+            // self-delegation: its operator address is revoked, so it can neither delegate
+            // more nor unjail, and the jail would last until the next hard fork.  Before any
+            // rotation there is no record, so the rule is unchanged.
+            if (repository.World.IsRevokedValidatorOperator(Address))
+            {
+                return;
             }
 
             var selfDelegation = FAVFromShare(repository.GetBond(this, Address).Share);

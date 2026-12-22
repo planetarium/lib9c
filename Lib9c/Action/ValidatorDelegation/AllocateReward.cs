@@ -48,11 +48,13 @@ namespace Nekoyume.Action.ValidatorDelegation
                     (total, next)
                         => total + (next.ValidatorPower ?? BigInteger.Zero));
 
-                DistributeValidator(repository, rewardCurrency, validatorSetPower, lastCommit.Votes);
+                // The rotation state is not changed by this action, so it is read from the
+                // previous state.
+                DistributeValidator(world, repository, rewardCurrency, validatorSetPower, lastCommit.Votes);
                 var validatorRepository = new ValidatorRepository(repository.World, context);
-                DistributeGuild(validatorRepository, rewardCurrency, validatorSetPower, lastCommit.Votes);
+                DistributeGuild(world, validatorRepository, rewardCurrency, validatorSetPower, lastCommit.Votes);
                 repository.UpdateWorld(validatorRepository.World);
-                DistributeGuildParticipant(repository, rewardCurrency, validatorSetPower, lastCommit.Votes);
+                DistributeGuildParticipant(world, repository, rewardCurrency, validatorSetPower, lastCommit.Votes);
             }
 
             var communityFund = repository.GetBalance(Addresses.RewardPool, rewardCurrency);
@@ -69,6 +71,7 @@ namespace Nekoyume.Action.ValidatorDelegation
         }
 
         private static void DistributeValidator(
+            IWorldState worldState,
             GuildRepository repository,
             Currency rewardCurrency,
             BigInteger validatorSetPower,
@@ -102,7 +105,9 @@ namespace Nekoyume.Action.ValidatorDelegation
                     continue;
                 }
 
-                var validatorAddress = vote.ValidatorPublicKey.Address;
+                // A vote may be signed by a rotated consensus key; resolve it to the operator.
+                var validatorAddress = worldState.ResolveValidatorOperator(
+                    vote.ValidatorPublicKey.Address);
                 if (!repository.TryGetDelegatee(
                     validatorAddress, out var validatorDelegatee))
                 {
@@ -115,7 +120,10 @@ namespace Nekoyume.Action.ValidatorDelegation
 
                 if (rewardEach.Sign > 0)
                 {
-                    repository.TransferAsset(Addresses.RewardPool, validatorAddress, rewardEach);
+                    repository.TransferAsset(
+                        Addresses.RewardPool,
+                        worldState.GetValidatorRewardRecipient(validatorAddress),
+                        rewardEach);
                     distributed += rewardEach;
                 }
             }
@@ -128,6 +136,7 @@ namespace Nekoyume.Action.ValidatorDelegation
         }
 
         private static void DistributeGuild(
+            IWorldState worldState,
             ValidatorRepository repository,
             Currency rewardCurrency,
             BigInteger validatorSetPower,
@@ -164,7 +173,8 @@ namespace Nekoyume.Action.ValidatorDelegation
                     continue;
                 }
 
-                var validatorAddress = vote.ValidatorPublicKey.Address;
+                var validatorAddress = worldState.ResolveValidatorOperator(
+                    vote.ValidatorPublicKey.Address);
                 if (!repository.TryGetDelegatee(
                     validatorAddress, out var validatorDelegatee))
                 {
@@ -192,6 +202,7 @@ namespace Nekoyume.Action.ValidatorDelegation
         }
 
         private static void DistributeGuildParticipant(
+            IWorldState worldState,
             GuildRepository repository,
             Currency rewardCurrency,
             BigInteger validatorSetPower,
@@ -225,7 +236,8 @@ namespace Nekoyume.Action.ValidatorDelegation
                     continue;
                 }
 
-                var validatorAddress = vote.ValidatorPublicKey.Address;
+                var validatorAddress = worldState.ResolveValidatorOperator(
+                    vote.ValidatorPublicKey.Address);
                 if (!repository.TryGetDelegatee(
                     validatorAddress, out var validatorDelegatee))
                 {
