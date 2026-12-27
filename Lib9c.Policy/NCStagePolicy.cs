@@ -95,8 +95,23 @@ namespace Nekoyume.Blockchain
             }
         }
 
+        /// <summary>
+        /// Stages <paramref name="transaction"/> unless this node refuses it: a transaction
+        /// without any action is always refused, and the others follow the quota of the signer.
+        /// </summary>
+        /// <param name="blockChain">The chain to stage the transaction for.</param>
+        /// <param name="transaction">The transaction to stage.</param>
+        /// <returns><see langword="true"/> if the transaction is newly staged.</returns>
         public bool Stage(BlockChain blockChain, Transaction transaction)
         {
+            // A transaction without any action does nothing but still takes up block space.
+            // Checked outside the try block below so that it is not bypassed on an exception.
+            // See also MinActionsPerTransactionPolicy for the block validation rule.
+            if (transaction.Actions.Count < 1)
+            {
+                return false;
+            }
+
             try
             {
                 if (_accessControlService?.GetTxQuotaAsync(transaction.Signer).Result is { } acsTxQuota)

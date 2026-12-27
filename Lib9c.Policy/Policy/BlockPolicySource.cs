@@ -62,7 +62,8 @@ namespace Nekoyume.Blockchain.Policy
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Odin,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Odin,
                     maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.Odin,
-                    minGasPricePolicy: MinGasPricePolicy.Odin
+                    minGasPricePolicy: MinGasPricePolicy.Odin,
+                    minActionsPerTransactionPolicy: MinActionsPerTransactionPolicy.Odin
                 ),
                 Planet.OdinInternal => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.OdinInternal,
@@ -76,7 +77,8 @@ namespace Nekoyume.Blockchain.Policy
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Heimdall,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Heimdall,
                     maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.Heimdall,
-                    minGasPricePolicy: MinGasPricePolicy.Heimdall
+                    minGasPricePolicy: MinGasPricePolicy.Heimdall,
+                    minActionsPerTransactionPolicy: MinActionsPerTransactionPolicy.Heimdall
                 ),
                 Planet.HeimdallInternal => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.Heimdall,
@@ -121,13 +123,17 @@ namespace Nekoyume.Blockchain.Policy
         /// <param name="minGasPricePolicy">The minimum gas price that every transaction of
         /// a block must carry, by block index.  <see langword="null"/> means
         /// <see cref="MinGasPricePolicy.Default"/> (off).</param>
+        /// <param name="minActionsPerTransactionPolicy">The minimum number of actions that
+        /// every transaction of a block must carry, by block index.  <see langword="null"/>
+        /// means <see cref="MinActionsPerTransactionPolicy.Default"/> (off).</param>
         /// <returns>A <see cref="BlockPolicy"/> constructed from given parameters.</returns>
         internal IBlockPolicy GetPolicy(
             IVariableSubPolicy<long> maxTransactionsBytesPolicy,
             IVariableSubPolicy<int> minTransactionsPerBlockPolicy,
             IVariableSubPolicy<int> maxTransactionsPerBlockPolicy,
             IVariableSubPolicy<int> maxTransactionsPerSignerPerBlockPolicy,
-            IVariableSubPolicy<long>? minGasPricePolicy = null)
+            IVariableSubPolicy<long>? minGasPricePolicy = null,
+            IVariableSubPolicy<int>? minActionsPerTransactionPolicy = null)
         {
 #if LIB9C_DEV_EXTENSIONS || UNITY_EDITOR
             var data = TestbedHelper.LoadData<TestbedCreateAvatar>("TestbedCreateAvatar");
@@ -143,10 +149,12 @@ namespace Nekoyume.Blockchain.Policy
                 ?? MaxTransactionsPerSignerPerBlockPolicy.Default;
             IVariableSubPolicy<long> minGasPrice = minGasPricePolicy
                 ?? MinGasPricePolicy.Default;
+            IVariableSubPolicy<int> minActionsPerTransaction = minActionsPerTransactionPolicy
+                ?? MinActionsPerTransactionPolicy.Default;
 
             Func<BlockChain, Transaction, TxPolicyViolationException?> validateNextBlockTx =
                 (blockChain, transaction) => ValidateNextBlockTxRaw(
-                    blockChain, _actionLoader, transaction, minGasPrice);
+                    blockChain, _actionLoader, transaction, minGasPrice, minActionsPerTransaction);
             Func<BlockChain, Block, BlockPolicyViolationException?> validateNextBlock =
                 (blockchain, block) => ValidateNextBlockRaw(
                     block,
@@ -191,10 +199,22 @@ namespace Nekoyume.Blockchain.Policy
             BlockChain blockChain,
             IActionLoader actionLoader,
             Transaction transaction,
-            IVariableSubPolicy<long>? minGasPricePolicy = null)
+            IVariableSubPolicy<long>? minGasPricePolicy = null,
+            IVariableSubPolicy<int>? minActionsPerTransactionPolicy = null)
         {
             // Avoid NRE when genesis block appended
             long index = blockChain.Count > 0 ? blockChain.Tip.Index + 1 : 0;
+
+            // It only applies from the start index of the planet, because blocks before it
+            // already contain transactions without any action.
+            int minActions = minActionsPerTransactionPolicy?.Getter(index) ?? 0;
+            if (transaction.Actions.Count < minActions)
+            {
+                return new TxPolicyViolationException(
+                    $"Transaction {transaction.Id} has too few actions: " +
+                    $"{transaction.Actions.Count} (minimum {minActions} at block #{index}).",
+                    transaction.Id);
+            }
 
             if (transaction.Actions?.Count > 1)
             {

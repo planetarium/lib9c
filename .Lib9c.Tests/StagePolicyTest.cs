@@ -4,6 +4,7 @@ namespace Lib9c.Tests
     using System.Collections.Generic;
     using System.Linq;
     using System.Threading.Tasks;
+    using Bencodex.Types;
     using Lib9c.Renderers;
     using Lib9c.Tests.TestHelper;
     using Libplanet.Action;
@@ -40,7 +41,7 @@ namespace Lib9c.Tests
                             n,
                             acc,
                             default,
-                            new ActionBase[0].ToPlainValues()
+                            MakeActions()
                         )
                     )
                     .ToArray()
@@ -126,13 +127,40 @@ namespace Lib9c.Tests
         }
 
         [Fact]
+        public void Stage_Refuses_Transaction_Without_Actions()
+        {
+            var stagePolicy = new NCStagePolicy(TimeSpan.FromHours(1), 2);
+            var chain = MakeChainWithStagePolicy(stagePolicy);
+            var emptyTx = Transaction.Create(0, _accounts[0], default, Array.Empty<IValue>());
+
+            Assert.False(stagePolicy.Stage(chain, emptyTx));
+            Assert.Null(stagePolicy.Get(chain, emptyTx.Id));
+            Assert.Empty(stagePolicy.Iterate(chain));
+
+            Assert.True(stagePolicy.Stage(chain, _txs[_accounts[0].Address][0]));
+            AssertTxs(chain, stagePolicy, _txs[_accounts[0].Address][0]);
+        }
+
+        [Fact]
+        public void Stage_Refuses_Transaction_Without_Actions_When_AccessControl_Fails()
+        {
+            var stagePolicy = new NCStagePolicy(
+                TimeSpan.FromHours(1), 2, new FailingAccessControlService());
+            var chain = MakeChainWithStagePolicy(stagePolicy);
+            var emptyTx = Transaction.Create(0, _accounts[0], default, Array.Empty<IValue>());
+
+            Assert.False(stagePolicy.Stage(chain, emptyTx));
+            Assert.True(stagePolicy.Stage(chain, _txs[_accounts[0].Address][0]));
+        }
+
+        [Fact]
         public void StageSameNonce()
         {
             var stagePolicy = new NCStagePolicy(TimeSpan.FromHours(1), 2);
             var chain = MakeChainWithStagePolicy(stagePolicy);
-            var txA = Transaction.Create(0, _accounts[0], default, new ActionBase[0].ToPlainValues());
-            var txB = Transaction.Create(0, _accounts[0], default, new ActionBase[0].ToPlainValues());
-            var txC = Transaction.Create(0, _accounts[0], default, new ActionBase[0].ToPlainValues());
+            var txA = Transaction.Create(0, _accounts[0], default, MakeActions());
+            var txB = Transaction.Create(0, _accounts[0], default, MakeActions());
+            var txC = Transaction.Create(0, _accounts[0], default, MakeActions());
 
             stagePolicy.Stage(chain, txA);
             stagePolicy.Stage(chain, txB);
@@ -202,17 +230,17 @@ namespace Lib9c.Tests
 
             var nextTxNonce = chain.GetNextTxNonce(_accounts[0].Address);
             Assert.Equal(0, nextTxNonce);
-            var txA = Transaction.Create(nextTxNonce, _accounts[0], default, new ActionBase[0].ToPlainValues());
+            var txA = Transaction.Create(nextTxNonce, _accounts[0], default, MakeActions());
             stagePolicy.Stage(chain, txA);
 
             nextTxNonce = chain.GetNextTxNonce(_accounts[0].Address);
             Assert.Equal(1, nextTxNonce);
-            var txB = Transaction.Create(nextTxNonce, _accounts[0], default, new ActionBase[0].ToPlainValues());
+            var txB = Transaction.Create(nextTxNonce, _accounts[0], default, MakeActions());
             stagePolicy.Stage(chain, txB);
 
             nextTxNonce = chain.GetNextTxNonce(_accounts[0].Address);
             Assert.Equal(2, nextTxNonce);
-            var txC = Transaction.Create(nextTxNonce, _accounts[0], default, new ActionBase[0].ToPlainValues());
+            var txC = Transaction.Create(nextTxNonce, _accounts[0], default, MakeActions());
             stagePolicy.Stage(chain, txC);
 
             nextTxNonce = chain.GetNextTxNonce(_accounts[0].Address);
@@ -224,6 +252,9 @@ namespace Lib9c.Tests
                 txA,
                 txB);
         }
+
+        private static IEnumerable<IValue> MakeActions() =>
+            new ActionBase[] { new DailyReward { avatarAddress = default } }.ToPlainValues();
 
         private void AssertTxs(BlockChain blockChain, NCStagePolicy policy, params Transaction[] txs)
         {
@@ -248,6 +279,12 @@ namespace Lib9c.Tests
                     policy,
                     stagePolicy);
             return chain;
+        }
+
+        private class FailingAccessControlService : IAccessControlService
+        {
+            public Task<int?> GetTxQuotaAsync(Address address) =>
+                throw new InvalidOperationException("access control is down");
         }
     }
 }
