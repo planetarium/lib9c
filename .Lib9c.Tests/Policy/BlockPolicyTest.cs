@@ -1349,6 +1349,13 @@ namespace Lib9c.Tests
             Assert.Equal(0, MinActionsPerTransactionPolicy.Heimdall.Getter(heimdall - 1));
             Assert.Equal(1, MinActionsPerTransactionPolicy.Heimdall.Getter(heimdall));
             Assert.Equal(1, MinActionsPerTransactionPolicy.Heimdall.Getter(long.MaxValue));
+
+            var odinInternal = MinActionsPerTransactionPolicy.OdinInternalStartIndex;
+            var heimdallInternal = MinActionsPerTransactionPolicy.HeimdallInternalStartIndex;
+            Assert.Equal(0, MinActionsPerTransactionPolicy.OdinInternal.Getter(odinInternal - 1));
+            Assert.Equal(1, MinActionsPerTransactionPolicy.OdinInternal.Getter(odinInternal));
+            Assert.Equal(0, MinActionsPerTransactionPolicy.HeimdallInternal.Getter(heimdallInternal - 1));
+            Assert.Equal(1, MinActionsPerTransactionPolicy.HeimdallInternal.Getter(heimdallInternal));
             Assert.Equal(0, MinActionsPerTransactionPolicy.Default.Getter(long.MaxValue));
         }
 

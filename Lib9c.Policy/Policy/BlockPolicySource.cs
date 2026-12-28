@@ -70,7 +70,8 @@ namespace Nekoyume.Blockchain.Policy
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Odin,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Odin,
                     maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.OdinInternal,
-                    minGasPricePolicy: MinGasPricePolicy.OdinInternal
+                    minGasPricePolicy: MinGasPricePolicy.OdinInternal,
+                    minActionsPerTransactionPolicy: MinActionsPerTransactionPolicy.OdinInternal
                 ),
                 Planet.Heimdall => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.Heimdall,
@@ -85,7 +86,8 @@ namespace Nekoyume.Blockchain.Policy
                     minTransactionsPerBlockPolicy: MinTransactionsPerBlockPolicy.Heimdall,
                     maxTransactionsPerBlockPolicy: MaxTransactionsPerBlockPolicy.Heimdall,
                     maxTransactionsPerSignerPerBlockPolicy: MaxTransactionsPerSignerPerBlockPolicy.HeimdallInternal,
-                    minGasPricePolicy: MinGasPricePolicy.HeimdallInternal
+                    minGasPricePolicy: MinGasPricePolicy.HeimdallInternal,
+                    minActionsPerTransactionPolicy: MinActionsPerTransactionPolicy.HeimdallInternal
                 ),
                 Planet.Thor => GetPolicy(
                     maxTransactionsBytesPolicy: MaxTransactionsBytesPolicy.Thor,
