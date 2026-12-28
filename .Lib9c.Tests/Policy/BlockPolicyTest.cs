@@ -1333,6 +1333,110 @@ namespace Lib9c.Tests
             }
         }
 
+        [Fact]
+        public void MinActionsPerTransactionPolicy_Planets()
+        {
+            var odin = MinActionsPerTransactionPolicy.OdinStartIndex;
+            var heimdall = MinActionsPerTransactionPolicy.HeimdallStartIndex;
+
+            // Blocks that already contain a transaction without any action must stay valid.
+            Assert.True(odin > 20_777_724L);
+            Assert.True(heimdall > 12_267_216L);
+
+            Assert.Equal(0, MinActionsPerTransactionPolicy.Odin.Getter(odin - 1));
+            Assert.Equal(1, MinActionsPerTransactionPolicy.Odin.Getter(odin));
+            Assert.Equal(1, MinActionsPerTransactionPolicy.Odin.Getter(long.MaxValue));
+            Assert.Equal(0, MinActionsPerTransactionPolicy.Heimdall.Getter(heimdall - 1));
+            Assert.Equal(1, MinActionsPerTransactionPolicy.Heimdall.Getter(heimdall));
+            Assert.Equal(1, MinActionsPerTransactionPolicy.Heimdall.Getter(long.MaxValue));
+
+            var odinInternal = MinActionsPerTransactionPolicy.OdinInternalStartIndex;
+            var heimdallInternal = MinActionsPerTransactionPolicy.HeimdallInternalStartIndex;
+            Assert.Equal(0, MinActionsPerTransactionPolicy.OdinInternal.Getter(odinInternal - 1));
+            Assert.Equal(1, MinActionsPerTransactionPolicy.OdinInternal.Getter(odinInternal));
+            Assert.Equal(0, MinActionsPerTransactionPolicy.HeimdallInternal.Getter(heimdallInternal - 1));
+            Assert.Equal(1, MinActionsPerTransactionPolicy.HeimdallInternal.Getter(heimdallInternal));
+            Assert.Equal(0, MinActionsPerTransactionPolicy.Default.Getter(long.MaxValue));
+        }
+
+        [Theory]
+        // The rule starts after block #1, so the block stays valid.
+        [InlineData(2L, true)]
+        [InlineData(1L, false)]
+        public void Append_EmptyTransaction(long startIndex, bool valid)
+        {
+            var adminPrivateKey = new PrivateKey();
+            var blockPolicySource = new BlockPolicySource();
+            var mint = new PrepareRewardAssets
+            {
+                RewardPoolAddress = MeadConfig.PatronAddress,
+                Assets = new List<FungibleAssetValue> { 1 * Currencies.Mead },
+            };
+            Block genesis = MakeGenesisBlock(
+                new ValidatorSet(
+                    new List<Validator> { new (adminPrivateKey.PublicKey, 10_000_000_000_000_000_000) }),
+                adminPrivateKey.Address,
+                ImmutableHashSet<Address>.Empty,
+                actionBases: new[] { mint },
+                privateKey: adminPrivateKey
+            );
+
+            BlockChain MakeChain(IBlockPolicy policy)
+            {
+                var stateStore = new TrieStateStore(new DefaultKeyValueStore(null));
+                return BlockChain.Create(
+                    policy,
+                    new VolatileStagePolicy(),
+                    new DefaultStore(null),
+                    stateStore,
+                    genesis,
+                    new ActionEvaluator(policy.PolicyActionsRegistry, stateStore, new NCActionLoader()),
+                    new[] { new BlockRenderer(), }
+                );
+            }
+
+            // Same shape as the ones in Odin #20,777,700: gas is filled in, the signer has no Mead.
+            var emptyTx = Transaction.Create(
+                0,
+                new PrivateKey(),
+                genesis.Hash,
+                gasLimit: 1,
+                maxGasPrice: FungibleAssetValue.Parse(Currencies.Mead, "0.00001"),
+                actions: Array.Empty<IValue>());
+
+            // A proposer without the rule puts the transaction in block #1.
+            var proposer = MakeChain(blockPolicySource.GetPolicy(null, null, null, null));
+            proposer.StageTransaction(emptyTx);
+            Block block = proposer.ProposeBlock(adminPrivateKey);
+            Assert.Equal(emptyTx.Id, Assert.Single(block.Transactions).Id);
+            var commit = GenerateBlockCommit(
+                block,
+                proposer.GetNextWorldState().GetValidatorSet(),
+                new[] { adminPrivateKey });
+
+            var follower = MakeChain(
+                blockPolicySource.GetPolicy(
+                    null,
+                    null,
+                    null,
+                    null,
+                    minActionsPerTransactionPolicy: MinActionsPerTransactionPolicy.Default.Add(
+                        new SpannedSubPolicy<int>(
+                            startIndex, MinActionsPerTransactionPolicy.MinimumActions))));
+            follower.StageTransaction(emptyTx);
+            Assert.Equal(valid ? 1 : 0, follower.ProposeBlock(adminPrivateKey).Transactions.Count);
+            if (valid)
+            {
+                follower.Append(block, commit);
+                Assert.Equal(block.Hash, follower.Tip.Hash);
+            }
+            else
+            {
+                Assert.Throws<TxPolicyViolationException>(() => follower.Append(block, commit));
+                Assert.Equal(genesis.Hash, follower.Tip.Hash);
+            }
+        }
+
         /// <summary>
         /// The rule holds even when the patron has no Mead (the old bypass of every gas check),
         /// and a node with the rule leaves out transactions below the minimum when it proposes
