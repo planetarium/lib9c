@@ -28,6 +28,18 @@ namespace Nekoyume.Blockchain.Policy
         /// </summary>
         public const long HeimdallStartIndex = 12_463_600L;
 
+        /// <summary>
+        /// The first block index of the Odin internal network where
+        /// <see cref="MinimumActions"/> applies.
+        /// </summary>
+        public const long OdinInternalStartIndex = 21_030_000L;
+
+        /// <summary>
+        /// The first block index of the Heimdall internal network where
+        /// <see cref="MinimumActions"/> applies.
+        /// </summary>
+        public const long HeimdallInternalStartIndex = 12_514_600L;
+
         private MinActionsPerTransactionPolicy(int defaultValue)
             : base(defaultValue)
         {
@@ -62,6 +74,24 @@ namespace Nekoyume.Blockchain.Policy
             Default
                 .Add(new SpannedSubPolicy<int>(
                     startIndex: HeimdallStartIndex,
+                    value: MinimumActions));
+
+        /// <summary>
+        /// Odin internal network: on from <see cref="OdinInternalStartIndex"/>.
+        /// </summary>
+        public static IVariableSubPolicy<int> OdinInternal =>
+            Default
+                .Add(new SpannedSubPolicy<int>(
+                    startIndex: OdinInternalStartIndex,
+                    value: MinimumActions));
+
+        /// <summary>
+        /// Heimdall internal network: on from <see cref="HeimdallInternalStartIndex"/>.
+        /// </summary>
+        public static IVariableSubPolicy<int> HeimdallInternal =>
+            Default
+                .Add(new SpannedSubPolicy<int>(
+                    startIndex: HeimdallInternalStartIndex,
                     value: MinimumActions));
     }
 }
